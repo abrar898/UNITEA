@@ -2,6 +2,10 @@
  * Admin Routes
  *
  * System status, manual controls, and statistics.
+ * 
+ * SECURITY: Two-Layer Protection
+ * - Layer 1: Rate Limiting (prevent DDoS)
+ * - Layer 2: Admin Authentication (X-Admin-Secret header required)
  *
  * Endpoints:
  * - GET  /status                 - System health & stats
@@ -27,6 +31,22 @@ const auditLoop = require('../jobs/auditLoop');
 const archiver = require('../jobs/archiver');
 const blindSignature = require('../services/blindSignature');
 const constants = require('../config/constants');
+const { rateLimit, requireAdmin } = require('../middleware/security');
+
+// ============================================
+// SECURITY LAYER 1: Rate Limiting
+// ============================================
+
+// Strict rate limit for admin routes (30 requests per minute)
+const adminRateLimit = rateLimit({
+  windowMs: 60000,      // 1 minute
+  maxRequests: 30,      // 30 requests per minute
+  message: 'Too many admin requests. Please slow down.',
+  blockDuration: 600000 // 10 minutes block for abuse
+});
+
+// Apply rate limiting to ALL admin routes
+router.use(adminRateLimit);
 
 /**
  * GET /status
@@ -74,8 +94,9 @@ router.get('/status', (req, res) => {
 /**
  * GET /admin/users
  * User statistics and trust distribution
+ * PROTECTED: Requires admin authentication
  */
-router.get('/users', (req, res) => {
+router.get('/users', requireAdmin, (req, res) => {
   const users = User.getAllUsers();
   const userList = Object.values(users);
 
@@ -113,8 +134,9 @@ router.get('/users', (req, res) => {
 /**
  * GET /admin/audit
  * Audit system status and statistics
+ * PROTECTED: Requires admin authentication
  */
-router.get('/audit', (req, res) => {
+router.get('/audit', requireAdmin, (req, res) => {
   const status = auditLoop.getStatus();
   const stats = retroactiveAudit.getStats();
 
@@ -128,8 +150,9 @@ router.get('/audit', (req, res) => {
 /**
  * POST /admin/audit/trigger
  * Manually trigger the audit cycle
+ * PROTECTED: Requires admin authentication
  */
-router.post('/audit/trigger', async (req, res) => {
+router.post('/audit/trigger', requireAdmin, async (req, res) => {
   try {
     const result = await auditLoop.triggerManualAudit();
 
@@ -148,8 +171,9 @@ router.post('/audit/trigger', async (req, res) => {
 /**
  * GET /admin/audit/preview/:rumorId
  * Preview what audit would do for a specific rumor
+ * PROTECTED: Requires admin authentication
  */
-router.get('/audit/preview/:rumorId', (req, res) => {
+router.get('/audit/preview/:rumorId', requireAdmin, (req, res) => {
   const preview = retroactiveAudit.previewAudit(req.params.rumorId);
 
   if (!preview.success) {
@@ -162,8 +186,9 @@ router.get('/audit/preview/:rumorId', (req, res) => {
 /**
  * GET /admin/archiver
  * Archiver status and pending archival list
+ * PROTECTED: Requires admin authentication
  */
-router.get('/archiver', (req, res) => {
+router.get('/archiver', requireAdmin, (req, res) => {
   const status = archiver.getStatus();
   const pending = archiver.getPendingArchivalList();
 
@@ -177,8 +202,9 @@ router.get('/archiver', (req, res) => {
 /**
  * POST /admin/archiver/trigger
  * Manually trigger archival process
+ * PROTECTED: Requires admin authentication
  */
-router.post('/archiver/trigger', (req, res) => {
+router.post('/archiver/trigger', requireAdmin, (req, res) => {
   const result = archiver.triggerManualArchival();
 
   res.json({
@@ -190,8 +216,9 @@ router.post('/archiver/trigger', (req, res) => {
 /**
  * GET /admin/gatekeeper
  * Gatekeeper (velocity monitoring) statistics
+ * PROTECTED: Requires admin authentication
  */
-router.get('/gatekeeper', (req, res) => {
+router.get('/gatekeeper', requireAdmin, (req, res) => {
   const stats = gatekeeper.getStats();
   const scan = gatekeeper.scanAllRumors();
 
@@ -212,8 +239,9 @@ router.get('/gatekeeper', (req, res) => {
 /**
  * GET /admin/semantic
  * Semantic judge statistics
+ * PROTECTED: Requires admin authentication
  */
-router.get('/semantic', (req, res) => {
+router.get('/semantic', requireAdmin, (req, res) => {
   const stats = semanticJudge.getStats();
 
   res.json({
@@ -225,8 +253,9 @@ router.get('/semantic', (req, res) => {
 /**
  * POST /admin/semantic/analyze/:rumorId
  * Manually trigger semantic analysis for a rumor
+ * PROTECTED: Requires admin authentication
  */
-router.post('/semantic/analyze/:rumorId', (req, res) => {
+router.post('/semantic/analyze/:rumorId', requireAdmin, (req, res) => {
   const result = semanticJudge.analyzeRumorFeedback(req.params.rumorId);
 
   res.json(result);
@@ -235,8 +264,9 @@ router.post('/semantic/analyze/:rumorId', (req, res) => {
 /**
  * GET /admin/collusion
  * Anti-collusion statistics
+ * PROTECTED: Requires admin authentication
  */
-router.get('/collusion', (req, res) => {
+router.get('/collusion', requireAdmin, (req, res) => {
   const stats = antiCollusion.getStats();
   const rings = antiCollusion.detectCollusionRings();
 
@@ -254,8 +284,9 @@ router.get('/collusion', (req, res) => {
 /**
  * GET /admin/collusion/user/:tokenId
  * Analyze collusion for a specific user
+ * PROTECTED: Requires admin authentication
  */
-router.get('/collusion/user/:tokenId', (req, res) => {
+router.get('/collusion/user/:tokenId', requireAdmin, (req, res) => {
   const analysis = antiCollusion.analyzeUserCollusion(req.params.tokenId);
 
   res.json({
@@ -274,8 +305,9 @@ router.get('/collusion/user/:tokenId', (req, res) => {
 /**
  * GET /admin/constants
  * Get system constants
+ * PROTECTED: Requires admin authentication
  */
-router.get('/constants', (req, res) => {
+router.get('/constants', requireAdmin, (req, res) => {
   res.json({
     success: true,
     constants: {

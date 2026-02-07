@@ -105,10 +105,10 @@ function cleanupOrphanedVotes() {
 
 /**
  * Schedule the archiver job
- * Runs weekly on Sunday at 3 AM UTC
+ * Runs DAILY at 3 AM UTC
  */
 function scheduleArchiver() {
-  const job = cron.schedule('0 3 * * 0', () => {
+  const job = cron.schedule('0 3 * * *', () => {
     console.log('[Archiver] Scheduled archival triggered');
     runArchival();
   }, {
@@ -116,7 +116,7 @@ function scheduleArchiver() {
     timezone: 'UTC'
   });
 
-  console.log('[Archiver] Archiver scheduled to run weekly on Sundays at 3 AM UTC');
+  console.log('[Archiver] Archiver scheduled to run DAILY at 3 AM UTC');
 
   return job;
 }

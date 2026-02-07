@@ -4,11 +4,14 @@ import { persist } from 'zustand/middleware';
 interface AuthState {
   tokenId: string | null;
   signature: string | null;
+  username: string | null;
+  email: string | null;
+  password: string | null;
   trustScore: number;
   isAuthenticated: boolean;
 
   // Actions
-  setCredentials: (tokenId: string, signature: string) => void;
+  setCredentials: (tokenId: string, signature: string, username: string, email: string, password: string) => void;
   setTrustScore: (score: number) => void;
   logout: () => void;
 }
@@ -18,13 +21,19 @@ export const useAuthStore = create<AuthState>()(
     (set) => ({
       tokenId: null,
       signature: null,
+      username: null,
+      email: null,
+      password: null,
       trustScore: 2.5,
       isAuthenticated: false,
 
-      setCredentials: (tokenId, signature) =>
+      setCredentials: (tokenId, signature, username, email, password) =>
         set({
           tokenId,
           signature,
+          username,
+          email,
+          password,
           isAuthenticated: true,
         }),
 
@@ -35,6 +44,9 @@ export const useAuthStore = create<AuthState>()(
         set({
           tokenId: null,
           signature: null,
+          username: null,
+          email: null,
+          password: null,
           trustScore: 2.5,
           isAuthenticated: false,
         }),

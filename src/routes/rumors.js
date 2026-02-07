@@ -3,12 +3,16 @@
  *
  * Handles rumor creation, listing, and voting.
  *
+ * SECURITY: Two-Layer Protection
+ * - Layer 1: Rate Limiting (prevent spam/DDoS)
+ * - Layer 2: Authentication (for POST operations)
+ *
  * Endpoints:
- * - POST   /rumors           - Create new rumor
- * - GET    /rumors           - List all rumors
- * - GET    /rumors/:id       - Get rumor details
- * - POST   /rumors/:id/vote  - Vote on a rumor
- * - GET    /rumors/:id/votes - Get vote breakdown
+ * - POST   /rumors           - Create new rumor (AUTH REQUIRED)
+ * - GET    /rumors           - List all rumors (PUBLIC with rate limit)
+ * - GET    /rumors/:id       - Get rumor details (PUBLIC with rate limit)
+ * - POST   /rumors/:id/vote  - Vote on a rumor (AUTH REQUIRED)
+ * - GET    /rumors/:id/votes - Get vote breakdown (PUBLIC with rate limit)
  */
 
 const express = require('express');
@@ -20,6 +24,28 @@ const blindSignature = require('../services/blindSignature');
 const gatekeeper = require('../services/gatekeeper');
 const semanticJudge = require('../services/semanticJudge');
 const constants = require('../config/constants');
+const { rateLimit } = require('../middleware/security');
+
+// ============================================
+// SECURITY LAYER 1: Rate Limiting
+// ============================================
+
+// Public endpoints: 120 requests per minute
+const publicRateLimit = rateLimit({
+  windowMs: 60000,
+  maxRequests: 120,
+  message: 'Too many requests. Please slow down.'
+});
+
+// POST endpoints: 30 requests per minute (stricter)
+const postRateLimit = rateLimit({
+  windowMs: 60000,
+  maxRequests: 30,
+  message: 'Too many posts/votes. Please slow down.'
+});
+
+// Apply rate limiting to ALL routes
+router.use(publicRateLimit);
 
 /**
  * Authentication middleware
@@ -67,10 +93,11 @@ function authenticate(req, res, next) {
  * POST /rumors
  * Create a new rumor
  *
+ * SECURITY: Layer 1 (POST rate limit) + Layer 2 (authentication)
  * Headers: X-Token-ID, X-Signature
  * Body: { content, category? }
  */
-router.post('/', authenticate, (req, res) => {
+router.post('/', postRateLimit, authenticate, (req, res) => {
   const { content, category } = req.body;
 
   if (!content || typeof content !== 'string' || content.trim().length < 10) {
@@ -217,10 +244,11 @@ router.get('/:id', (req, res) => {
  * POST /rumors/:id/vote
  * Vote on a rumor with mandatory feedback
  *
+ * SECURITY: Layer 1 (POST rate limit) + Layer 2 (authentication)
  * Headers: X-Token-ID, X-Signature
  * Body: { voteType: 'CONFIRM' | 'DENY', feedback: string }
  */
-router.post('/:id/vote', authenticate, (req, res) => {
+router.post('/:id/vote', postRateLimit, authenticate, (req, res) => {
   const { voteType, feedback } = req.body;
 
   // Validate vote type

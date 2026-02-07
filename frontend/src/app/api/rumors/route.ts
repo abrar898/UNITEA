@@ -62,6 +62,7 @@ export async function GET(request: NextRequest) {
     const sortBy = searchParams.get('sortBy') || 'newest';
     const limit = Math.min(parseInt(searchParams.get('limit') || '50'), 100);
     const offset = parseInt(searchParams.get('offset') || '0');
+    const mine = searchParams.get('mine') === 'true';
 
     let query = supabase
       .from('rumors')
@@ -74,6 +75,18 @@ export async function GET(request: NextRequest) {
 
     if (category) {
       query = query.eq('category', category);
+    }
+
+    if (mine) {
+      const tokenId = request.headers.get('x-token-id');
+      const signature = request.headers.get('x-signature');
+
+      if (tokenId && signature) {
+        const user = await verifyAuth(tokenId, signature, supabase);
+        if (user) {
+          query = query.eq('author_token_id', tokenId);
+        }
+      }
     }
 
     if (sortBy === 'oldest') {

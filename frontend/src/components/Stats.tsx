@@ -58,7 +58,7 @@ export default function Stats() {
       value: stats.users.totalUsers,
       subtext: `Avg trust: ${stats.users.averageTrustScore}`,
       color: 'text-primary',
-      bgColor: 'bg-primary-soft',
+      bgColor: 'bg-ink-light',
     },
     {
       icon: MessageSquare,
@@ -66,15 +66,15 @@ export default function Stats() {
       value: stats.rumors.total,
       subtext: `${stats.rumors.byState.NEUTRAL} pending`,
       color: 'text-accent',
-      bgColor: 'bg-accent/10',
+      bgColor: 'bg-ink-light',
     },
     {
       icon: ThumbsUp,
       label: 'Votes',
       value: stats.votes.total,
       subtext: `${stats.votes.confirm} confirm`,
-      color: 'text-green-600',
-      bgColor: 'bg-green-50',
+      color: 'text-accent',
+      bgColor: 'bg-ink-light',
     },
     {
       icon: Shield,
@@ -82,7 +82,7 @@ export default function Stats() {
       value: stats.rumors.byState.FINALIZED,
       subtext: `${stats.rumors.byState.PROBATION} under review`,
       color: 'text-primary',
-      bgColor: 'bg-primary-soft',
+      bgColor: 'bg-ink-light',
     },
   ];
 

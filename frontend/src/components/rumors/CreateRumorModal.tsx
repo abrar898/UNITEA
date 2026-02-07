@@ -6,6 +6,7 @@ import Button from '@/components/ui/Button';
 import { useAuthStore } from '@/lib/store';
 import { CATEGORIES } from '@/lib/constants';
 import { AlertCircle, CheckCircle, MessageCircle } from 'lucide-react';
+import Captcha from '@/components/ui/Captcha';
 
 interface CreateRumorModalProps {
   isOpen: boolean;
@@ -23,6 +24,7 @@ export default function CreateRumorModal({
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [captchaValid, setCaptchaValid] = useState(false);
   const { tokenId, signature, isAuthenticated } = useAuthStore();
 
   const handleCreate = async () => {
@@ -104,7 +106,7 @@ export default function CreateRumorModal({
               </div>
             )}
 
-            <div className="flex items-center gap-3 mb-6 p-4 bg-primary-soft rounded-lg">
+            <div className="flex items-center gap-3 mb-6 p-4 bg-ink-light rounded-lg border border-primary/20">
               <MessageCircle className="w-8 h-8 text-primary" />
               <div>
                 <h3 className="font-semibold text-ink">Anonymous Posting</h3>
@@ -147,13 +149,17 @@ export default function CreateRumorModal({
               </p>
             </div>
 
+            <div className="flex justify-center mb-4">
+              <Captcha onVerify={setCaptchaValid} />
+            </div>
+
             <div className="flex gap-3">
               <Button variant="secondary" onClick={handleClose} className="flex-1">
                 Cancel
               </Button>
               <Button
                 onClick={handleCreate}
-                disabled={content.trim().length < 10 || isLoading || !isAuthenticated}
+                disabled={content.trim().length < 10 || isLoading || !isAuthenticated || !captchaValid}
                 isLoading={isLoading}
                 className="flex-1"
               >

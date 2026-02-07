@@ -42,6 +42,10 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+// Security headers
+const { securityHeaders } = require('./middleware/security');
+app.use(securityHeaders);
+
 // Request logging
 app.use((req, res, next) => {
   const start = Date.now();
