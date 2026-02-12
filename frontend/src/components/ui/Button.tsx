@@ -11,19 +11,28 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className = '', variant = 'primary', size = 'md', isLoading, children, disabled, ...props }, ref) => {
-    const baseStyles = 'inline-flex items-center justify-center font-medium rounded-lg transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-void disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer';
+
+    // Core structural styles
+    const baseStyles = 'inline-flex items-center justify-center font-bold tracking-wide transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-black disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer uppercase font-mono relative overflow-hidden';
 
     const variants = {
-      primary: 'bg-ember text-chalk hover:bg-ember/85 focus:ring-ember/50 shadow-lg shadow-ember/10',
-      secondary: 'bg-void-lighter text-chalk/80 border border-chalk-muted hover:bg-chalk-ghost hover:text-chalk focus:ring-chalk-muted',
-      danger: 'bg-ember/20 text-ember border border-ember/20 hover:bg-ember/30 focus:ring-ember/30',
-      ghost: 'bg-transparent text-chalk/50 hover:text-chalk hover:bg-chalk-ghost focus:ring-chalk-muted',
+      // Cyber Primary: Cyan glow, black text, bold
+      primary: 'btn-cyber-primary text-black',
+
+      // Cyber Secondary: Transparent with Cyan border
+      secondary: 'btn-cyber-secondary',
+
+      // Danger: Red/Pink glow
+      danger: 'bg-laser/10 border border-laser text-laser hover:bg-laser hover:text-white shadow-[0_0_15px_rgba(255,0,85,0.2)] hover:shadow-[0_0_25px_rgba(255,0,85,0.6)] rounded-sm',
+
+      // Ghost: Text only with hover glow
+      ghost: 'bg-transparent text-zinc-400 hover:text-white hover:bg-white/5 rounded-sm',
     };
 
     const sizes = {
-      sm: 'px-3 py-1.5 text-sm',
-      md: 'px-4 py-2 text-sm',
-      lg: 'px-6 py-3 text-base',
+      sm: 'px-3 py-1.5 text-xs',
+      md: 'px-5 py-2.5 text-sm',
+      lg: 'px-8 py-4 text-base',
     };
 
     return (

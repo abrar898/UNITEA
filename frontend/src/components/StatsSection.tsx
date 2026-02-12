@@ -1,93 +1,73 @@
 'use client';
 
-import { motion, useInView } from 'framer-motion';
+import { motion, useInView, useSpring, useTransform } from 'framer-motion';
 import { useRef, useEffect, useState } from 'react';
 
-interface AnimatedCounterProps {
-    end: number;
-    duration?: number;
+interface CounterProps {
+    value: number;
     label: string;
+    suffix?: string;
     color: string;
 }
 
-function AnimatedCounter({ end, duration = 2, label, color }: AnimatedCounterProps) {
-    const [count, setCount] = useState(0);
-    const ref = useRef<HTMLDivElement>(null);
-    const isInView = useInView(ref, { once: true, amount: 0.5 });
+function Counter({ value, label, suffix = '', color }: CounterProps) {
+    const ref = useRef(null);
+    const isInView = useInView(ref, { once: true, margin: "-100px" });
+    const spring = useSpring(0, { mass: 0.8, stiffness: 75, damping: 15 });
+    const display = useTransform(spring, (current) => Math.round(current).toLocaleString());
 
     useEffect(() => {
-        if (!isInView) return;
-
-        let startTime: number | null = null;
-        const animate = (currentTime: number) => {
-            if (startTime === null) startTime = currentTime;
-            const progress = Math.min((currentTime - startTime) / (duration * 1000), 1);
-
-            setCount(Math.floor(progress * end));
-
-            if (progress < 1) {
-                requestAnimationFrame(animate);
-            }
-        };
-
-        requestAnimationFrame(animate);
-    }, [isInView, end, duration]);
+        if (isInView) {
+            spring.set(value);
+        }
+    }, [isInView, value, spring]);
 
     return (
-        <motion.div
-            ref={ref}
-            className="flex flex-col items-center"
-            initial={{ opacity: 0, y: 30 }}
-            animate={isInView ? { opacity: 1, y: 0 } : {}}
-            transition={{ duration: 0.6 }}
-        >
+        <div ref={ref} className="text-center group">
             <motion.div
-                className="text-5xl sm:text-6xl md:text-7xl font-black mb-2"
-                style={{ color }}
-                animate={{
-                    textShadow: [
-                        `0 0 20px ${color}40`,
-                        `0 0 40px ${color}80`,
-                        `0 0 20px ${color}40`
-                    ]
-                }}
-                transition={{ duration: 2, repeat: Infinity }}
+                className={`text-5xl md:text-6xl font-bold mb-2 font-mono ${color} drop-shadow-[0_0_15px_rgba(0,0,0,0.5)]`}
+                initial={{ opacity: 0, y: 20 }}
+                animate={isInView ? { opacity: 1, y: 0 } : {}}
+                transition={{ duration: 0.5 }}
             >
-                {count.toLocaleString()}+
+                <motion.span>{display}</motion.span>{suffix}
             </motion.div>
-            <div className="text-white/60 text-sm sm:text-base font-medium uppercase tracking-wider">
+            <motion.div
+                className="text-sm uppercase tracking-[0.2em] text-zinc-500 group-hover:text-white transition-colors duration-300"
+                initial={{ opacity: 0 }}
+                animate={isInView ? { opacity: 1 } : {}}
+                transition={{ delay: 0.2, duration: 0.5 }}
+            >
                 {label}
-            </div>
-        </motion.div>
+            </motion.div>
+        </div>
     );
 }
 
 export default function StatsSection() {
     return (
-        <section className="py-20 px-4 sm:px-6 lg:px-8 relative">
-            {/* Background gradient */}
-            <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#9B59B6]/5 to-transparent" />
+        <section className="py-24 relative overflow-hidden">
+            {/* Background Decorative */}
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120%] h-[120%] bg-[radial-gradient(circle_at_center,rgba(0,243,255,0.03),transparent_70%)] pointer-events-none" />
 
-            <div className="max-w-7xl mx-auto relative z-10">
-                <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true, amount: 0.3 }}
-                    transition={{ duration: 0.8 }}
-                    className="text-center mb-16"
-                >
-                    <h2 className="text-4xl sm:text-5xl md:text-6xl font-bold text-white mb-4">
-                        The Numbers Speak
-                    </h2>
-                    <p className="text-white/60 text-lg max-w-2xl mx-auto">
-                        Real-time engagement from students across campus
-                    </p>
-                </motion.div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-12 md:gap-8">
-                    <AnimatedCounter end={1247} label="Active Rumors" color="#E63946" />
-                    <AnimatedCounter end={342} label="Verified Events" color="#FFDD00" />
-                    <AnimatedCounter end={5891} label="Users Online" color="#9B59B6" />
+            <div className="max-w-[1600px] mx-auto px-6 relative z-10">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                    {[
+                        { value: 1247, label: "Active Nodes", suffix: "+", color: "text-cyan" },
+                        { value: 89, label: "Trust Score", suffix: "%", color: "text-violet" },
+                        { value: 5891, label: "Daily Signals", suffix: "", color: "text-emerald" }
+                    ].map((stat, i) => (
+                        <motion.div
+                            key={i}
+                            className="glass-panel p-10 rounded-2xl border border-white/5 hover:border-cyan/30 transition-all duration-500 hover:transform hover:-translate-y-2 hover:shadow-[0_10px_40px_rgba(0,243,255,0.1)]"
+                            initial={{ opacity: 0, y: 30 }}
+                            whileInView={{ opacity: 1, y: 0 }}
+                            viewport={{ once: true }}
+                            transition={{ delay: i * 0.1, duration: 0.6 }}
+                        >
+                            <Counter {...stat} />
+                        </motion.div>
+                    ))}
                 </div>
             </div>
         </section>

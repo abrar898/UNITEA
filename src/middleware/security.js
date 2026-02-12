@@ -7,6 +7,8 @@
  */
 
 const crypto = require('crypto');
+const { createServiceRoleClient } = require('../lib/supabase');
+const { verifyAuth } = require('../lib/auth');
 
 // ============================================
 // LAYER 1: RATE LIMITING
@@ -151,7 +153,7 @@ function requireAdmin(req, res, next) {
  * Require user authentication (token-based)
  * Checks for X-Token-ID and X-Signature headers
  */
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
     const tokenId = req.headers['x-token-id'];
     const signature = req.headers['x-signature'];
 
@@ -163,22 +165,8 @@ function requireAuth(req, res, next) {
         });
     }
 
-    // Verify signature
-    const blindSignature = require('./blindSignature');
-    const isValid = blindSignature.verifyTokenSignature(tokenId, signature);
-
-    if (!isValid) {
-        console.warn(`[SECURITY] Failed auth attempt with token ${tokenId.substring(0, 8)}...`);
-
-        return res.status(401).json({
-            success: false,
-            error: 'Invalid token or signature'
-        });
-    }
-
-    // Check if user exists
-    const User = require('../models/User');
-    const user = User.getUserByToken(tokenId);
+    const supabase = createServiceRoleClient();
+    const user = await verifyAuth(tokenId, signature, supabase);
 
     if (!user) {
         return res.status(401).json({
@@ -198,7 +186,7 @@ function requireAuth(req, res, next) {
  * Optional authentication
  * Attaches user if authenticated, but doesn't require it
  */
-function optionalAuth(req, res, next) {
+async function optionalAuth(req, res, next) {
     const tokenId = req.headers['x-token-id'];
     const signature = req.headers['x-signature'];
 
@@ -206,17 +194,12 @@ function optionalAuth(req, res, next) {
         return next();
     }
 
-    const blindSignature = require('./blindSignature');
-    const isValid = blindSignature.verifyTokenSignature(tokenId, signature);
+    const supabase = createServiceRoleClient();
+    const user = await verifyAuth(tokenId, signature, supabase);
 
-    if (isValid) {
-        const User = require('../models/User');
-        const user = User.getUserByToken(tokenId);
-
-        if (user) {
-            req.user = user;
-            req.tokenId = tokenId;
-        }
+    if (user) {
+        req.user = user;
+        req.tokenId = tokenId;
     }
 
     next();

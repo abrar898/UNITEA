@@ -1,204 +1,395 @@
 /**
- * Authentication Routes
- *
- * Handles blind signature registration and token authentication.
+ * Authentication Routes (Supabase-backed)
  *
  * Endpoints:
- * - GET  /auth/public-key     - Get server's public key for blinding
- * - POST /auth/blind-sign     - Submit blinded token + email for signing
- * - POST /auth/register-token - Register unblinded token (creates user)
- * - POST /auth/verify         - Verify a token signature
+ * - GET  /auth/public-key
+ * - POST /auth/blind-sign
+ * - POST /auth/register
+ * - POST /auth/login
+ * - GET  /auth/me
+ * - POST /auth/verify
  */
 
 const express = require('express');
+const NodeRSA = require('node-rsa');
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
+const { createServiceRoleClient } = require('../lib/supabase');
+const { modPow, hashToken, verifyAuth } = require('../lib/auth');
+
 const router = express.Router();
-const blindSignature = require('../services/blindSignature');
-const User = require('../models/User');
 
-/**
- * GET /auth/public-key
- * Returns server's public key components for client-side blinding
- */
-router.get('/public-key', (req, res) => {
+const VALID_EMAIL_DOMAINS = ['university.edu', 'uni.edu', 'student.edu', 'edu.pk'];
+
+function isValidUniversityEmail(email) {
+  if (!email || typeof email !== 'string') return false;
+  const emailLower = email.toLowerCase().trim();
+  return VALID_EMAIL_DOMAINS.some(
+    (domain) => emailLower.endsWith('@' + domain) || emailLower.endsWith('.' + domain)
+  );
+}
+
+function hashEmail(email) {
+  return crypto
+    .createHash('sha256')
+    .update(email.toLowerCase().trim())
+    .digest('hex');
+}
+
+// GET /auth/public-key
+router.get('/public-key', async (req, res) => {
   try {
-    const publicKey = blindSignature.getPublicKeyForBlinding();
+    const supabase = createServiceRoleClient();
 
-    res.json({
-      success: true,
-      publicKey
-    });
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get public key: ' + error.message
-    });
-  }
-});
+    const { data: existingKey } = await supabase
+      .from('server_keys')
+      .select('n, e')
+      .eq('is_active', true)
+      .single();
 
-/**
- * POST /auth/blind-sign
- * Process blind signing request
- *
- * Request body:
- * - blindedToken: hex-encoded blinded token
- * - email: university email for verification
- *
- * Response:
- * - blindedSignature: hex-encoded blind signature
- */
-router.post('/blind-sign', (req, res) => {
-  const { blindedToken, email } = req.body;
+    if (existingKey) {
+      return res.json({
+        success: true,
+        publicKey: { n: existingKey.n, e: existingKey.e },
+      });
+    }
 
-  // Validate inputs
-  if (!blindedToken || typeof blindedToken !== 'string') {
-    return res.status(400).json({
-      success: false,
-      error: 'blindedToken is required and must be a hex string'
-    });
-  }
+    const key = new NodeRSA({ b: 2048 });
+    const keyPair = key.keyPair;
 
-  if (!email || typeof email !== 'string') {
-    return res.status(400).json({
-      success: false,
-      error: 'email is required'
-    });
-  }
+    const keyData = {
+      private_key: key.exportKey('pkcs1-private-pem'),
+      public_key: key.exportKey('pkcs1-public-pem'),
+      n: keyPair.n.toString(16),
+      e: keyPair.e.toString(16),
+      is_active: true,
+    };
 
-  // Validate hex format
-  if (!/^[0-9a-fA-F]+$/.test(blindedToken)) {
-    return res.status(400).json({
-      success: false,
-      error: 'blindedToken must be a valid hex string'
-    });
-  }
+    const { error } = await supabase.from('server_keys').insert(keyData);
+    if (error) {
+      console.error('Error storing keys:', error);
+      return res.status(500).json({ success: false, error: 'Failed to generate keys' });
+    }
 
-  // Process blind signing
-  const result = blindSignature.processBlindSignRequest(blindedToken, email);
-
-  if (!result.success) {
-    return res.status(400).json(result);
-  }
-
-  res.json({
-    success: true,
-    blindedSignature: result.blindedSignature
-  });
-});
-
-/**
- * POST /auth/register-token
- * Register an unblinded token (creates user account)
- *
- * Request body:
- * - tokenId: the unblinded token ID
- * - signature: the unblinded signature
- *
- * Response:
- * - user: { tokenId, trustScore, createdAt }
- */
-router.post('/register-token', (req, res) => {
-  const { tokenId, signature } = req.body;
-
-  // Validate inputs
-  if (!tokenId || typeof tokenId !== 'string') {
-    return res.status(400).json({
-      success: false,
-      error: 'tokenId is required'
-    });
-  }
-
-  if (!signature || typeof signature !== 'string') {
-    return res.status(400).json({
-      success: false,
-      error: 'signature is required'
-    });
-  }
-
-  // Verify the signature
-  const isValid = blindSignature.verifyTokenSignature(tokenId, signature);
-
-  if (!isValid) {
-    return res.status(401).json({
-      success: false,
-      error: 'Invalid signature'
-    });
-  }
-
-  // Register the user
-  const result = User.registerUser(tokenId, signature);
-
-  if (!result.success) {
-    return res.status(400).json(result);
-  }
-
-  res.json({
-    success: true,
-    user: result.user
-  });
-});
-
-/**
- * POST /auth/verify
- * Verify a token and signature (for authentication)
- *
- * Request body:
- * - tokenId: the token ID
- * - signature: the signature
- *
- * Response:
- * - valid: boolean
- * - user: user data if valid and exists
- */
-router.post('/verify', (req, res) => {
-  const { tokenId, signature } = req.body;
-
-  if (!tokenId || !signature) {
-    return res.status(400).json({
-      success: false,
-      error: 'tokenId and signature are required'
-    });
-  }
-
-  // Verify signature
-  const isValid = blindSignature.verifyTokenSignature(tokenId, signature);
-
-  if (!isValid) {
     return res.json({
       success: true,
-      valid: false
+      publicKey: { n: keyData.n, e: keyData.e },
     });
+  } catch (error) {
+    console.error('Public key error:', error);
+    return res.status(500).json({ success: false, error: 'Internal server error' });
   }
-
-  // Check if user exists
-  const user = User.getUserByToken(tokenId);
-
-  res.json({
-    success: true,
-    valid: true,
-    registered: !!user,
-    user: user ? {
-      tokenId: user.tokenId,
-      trustScore: user.trustScore,
-      memberSince: user.createdAt
-    } : null
-  });
 });
 
-/**
- * GET /auth/stats
- * Get registration statistics (for admin)
- */
-router.get('/stats', (req, res) => {
-  const emailStats = blindSignature.getApprovedEmailStats();
-  const userStats = User.getSystemUserStats();
+// POST /auth/blind-sign
+router.post('/blind-sign', async (req, res) => {
+  try {
+    const { blindedToken, email } = req.body;
 
-  res.json({
-    success: true,
-    approvedEmails: emailStats.totalApproved,
-    registeredUsers: userStats.totalUsers,
-    averageTrustScore: userStats.averageTrustScore,
-    note: 'Approved emails and registered users are mathematically unlinkable'
-  });
+    if (!blindedToken || typeof blindedToken !== 'string') {
+      return res.status(400).json({ success: false, error: 'blindedToken is required' });
+    }
+
+    if (!email || typeof email !== 'string') {
+      return res.status(400).json({ success: false, error: 'email is required' });
+    }
+
+    if (!/^[0-9a-fA-F]+$/.test(blindedToken)) {
+      return res.status(400).json({ success: false, error: 'blindedToken must be hex' });
+    }
+
+    if (!isValidUniversityEmail(email)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid email domain. Must be a valid university email.',
+      });
+    }
+
+    const supabase = createServiceRoleClient();
+    const emailHash = hashEmail(email);
+
+    const { data: existingEmail } = await supabase
+      .from('approved_emails')
+      .select('id')
+      .eq('email_hash', emailHash)
+      .single();
+
+    if (existingEmail) {
+      return res.status(400).json({
+        success: false,
+        error: 'This email has already been used to register.',
+      });
+    }
+
+    const { data: keyData } = await supabase
+      .from('server_keys')
+      .select('private_key')
+      .eq('is_active', true)
+      .single();
+
+    if (!keyData) {
+      return res.status(500).json({ success: false, error: 'Server keys not initialized' });
+    }
+
+    const key = new NodeRSA();
+    key.importKey(keyData.private_key, 'pkcs1-private-pem');
+    const keyPair = key.keyPair;
+
+    const blindedBigInt = BigInt('0x' + blindedToken);
+    const n = BigInt('0x' + keyPair.n.toString(16));
+    const d = BigInt('0x' + keyPair.d.toString(16));
+
+    const blindedSignature = modPow(blindedBigInt, d, n);
+
+    await supabase.from('approved_emails').insert({ email_hash: emailHash });
+
+    return res.json({
+      success: true,
+      blindedSignature: blindedSignature.toString(16),
+    });
+  } catch (error) {
+    console.error('Blind sign error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to sign token' });
+  }
+});
+
+// POST /auth/register
+router.post('/register', async (req, res) => {
+  try {
+    const { tokenId, signature, email, username, password } = req.body;
+
+    if (!email || typeof email !== 'string') {
+      return res.status(400).json({ success: false, error: 'Email is required' });
+    }
+    if (!username || typeof username !== 'string') {
+      return res.status(400).json({ success: false, error: 'Username is required' });
+    }
+    if (!password || typeof password !== 'string') {
+      return res.status(400).json({ success: false, error: 'Password is required' });
+    }
+    if (!tokenId || typeof tokenId !== 'string') {
+      return res.status(400).json({ success: false, error: 'tokenId is required' });
+    }
+    if (!signature || typeof signature !== 'string') {
+      return res.status(400).json({ success: false, error: 'signature is required' });
+    }
+
+    const emailRegex = /^[^\s@]+@(university\.edu|uni\.edu|student\.edu|edu\.pk)$/i;
+    if (!emailRegex.test(email)) {
+      return res.status(400).json({ success: false, error: 'Invalid university email format' });
+    }
+
+    const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
+    if (!usernameRegex.test(username)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Username must be 3-20 characters (letters, numbers, underscore only)',
+      });
+    }
+
+    if (password.length < 8) {
+      return res.status(400).json({ success: false, error: 'Password must be at least 8 characters' });
+    }
+
+    const supabase = createServiceRoleClient();
+
+    const { data: keyData } = await supabase
+      .from('server_keys')
+      .select('n, e')
+      .eq('is_active', true)
+      .single();
+
+    if (!keyData) {
+      return res.status(500).json({ success: false, error: 'Server keys not initialized' });
+    }
+
+    const tokenHash = hashToken(tokenId);
+    const tokenBigInt = BigInt('0x' + tokenHash);
+    const sigBigInt = BigInt('0x' + signature);
+    const n = BigInt('0x' + keyData.n);
+    const e = BigInt('0x' + keyData.e);
+
+    const verified = modPow(sigBigInt, e, n);
+    if (verified !== tokenBigInt) {
+      return res.status(401).json({ success: false, error: 'Invalid signature' });
+    }
+
+    const { data: existingUsername } = await supabase
+      .from('users')
+      .select('id')
+      .eq('username', username)
+      .single();
+    if (existingUsername) {
+      return res.status(400).json({ success: false, error: 'Username already taken' });
+    }
+
+    const { data: existingEmail } = await supabase
+      .from('users')
+      .select('id')
+      .eq('email', email)
+      .single();
+    if (existingEmail) {
+      return res.status(400).json({ success: false, error: 'Email already registered' });
+    }
+
+    const { data: existingToken } = await supabase
+      .from('users')
+      .select('id')
+      .eq('token_id', tokenId)
+      .single();
+    if (existingToken) {
+      return res.status(400).json({ success: false, error: 'Token already registered' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    const { data: newUser, error } = await supabase
+      .from('users')
+      .insert({
+        token_id: tokenId,
+        signature,
+        username,
+        email,
+        password_hash: passwordHash,
+        trust_score: 2.5,
+      })
+      .select()
+      .single();
+
+    if (error || !newUser) {
+      console.error('Registration error:', error);
+      return res.status(500).json({ success: false, error: 'Failed to register user' });
+    }
+
+    return res.json({
+      success: true,
+      user: {
+        tokenId: newUser.token_id,
+        username: newUser.username,
+        email: newUser.email,
+        trustScore: newUser.trust_score,
+        createdAt: newUser.created_at,
+      },
+    });
+  } catch (error) {
+    console.error('Register error:', error);
+    return res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
+// POST /auth/login
+router.post('/login', async (req, res) => {
+  try {
+    const { username, password } = req.body;
+
+    if (!username || typeof username !== 'string') {
+      return res.status(400).json({ success: false, error: 'Username is required' });
+    }
+    if (!password || typeof password !== 'string') {
+      return res.status(400).json({ success: false, error: 'Password is required' });
+    }
+
+    const supabase = createServiceRoleClient();
+
+    const { data: user, error: userError } = await supabase
+      .from('users')
+      .select('id, token_id, signature, username, email, password_hash, trust_score, created_at, total_votes, correct_votes, rumors_posted')
+      .eq('username', username)
+      .single();
+
+    if (userError || !user) {
+      return res.status(401).json({ success: false, error: 'Invalid username or password' });
+    }
+
+    if (!user.password_hash) {
+      return res.status(401).json({ success: false, error: 'Password not set for this account' });
+    }
+
+    const passwordValid = await bcrypt.compare(password, user.password_hash);
+    if (!passwordValid) {
+      return res.status(401).json({ success: false, error: 'Invalid username or password' });
+    }
+
+    return res.json({
+      success: true,
+      user: {
+        tokenId: user.token_id,
+        signature: user.signature,
+        username: user.username,
+        email: user.email,
+        trustScore: user.trust_score,
+        totalVotes: user.total_votes,
+        correctVotes: user.correct_votes,
+        rumorsPosted: user.rumors_posted,
+        memberSince: user.created_at,
+      },
+    });
+  } catch (error) {
+    console.error('Login error:', error);
+    return res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
+// GET /auth/me
+router.get('/me', async (req, res) => {
+  try {
+    const tokenId = req.headers['x-token-id'];
+    const signature = req.headers['x-signature'];
+
+    if (!tokenId || !signature) {
+      return res.status(401).json({ success: false, error: 'Authentication required' });
+    }
+
+    const supabase = createServiceRoleClient();
+    const user = await verifyAuth(tokenId, signature, supabase);
+
+    if (!user) {
+      return res.status(401).json({ success: false, error: 'Invalid authentication' });
+    }
+
+    return res.json({
+      success: true,
+      user: {
+        username: user.username,
+        trustScore: user.trust_score,
+        rumorsPosted: user.rumors_posted,
+        totalVotes: user.total_votes,
+        createdAt: user.created_at,
+      },
+    });
+  } catch (error) {
+    console.error('Me error:', error);
+    return res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
+
+// POST /auth/verify
+router.post('/verify', async (req, res) => {
+  try {
+    const { tokenId, signature } = req.body;
+    if (!tokenId || !signature) {
+      return res.status(400).json({ success: false, error: 'tokenId and signature are required' });
+    }
+
+    const supabase = createServiceRoleClient();
+    const user = await verifyAuth(tokenId, signature, supabase);
+
+    return res.json({
+      success: true,
+      valid: !!user,
+      registered: !!user,
+      user: user
+        ? {
+            tokenId: user.token_id,
+            trustScore: user.trust_score,
+            memberSince: user.created_at,
+          }
+        : null,
+    });
+  } catch (error) {
+    console.error('Verify error:', error);
+    return res.status(500).json({ success: false, error: 'Internal server error' });
+  }
 });
 
 module.exports = router;

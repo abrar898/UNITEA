@@ -88,6 +88,24 @@ app.get('/status', (req, res) => {
   res.redirect('/admin/status');
 });
 
+// Health check endpoint (strips proxy prefix if present)
+app.get('/health', (req, res) => {
+  res.json({
+    success: true,
+    status: 'connected',
+    timestamp: new Date().toISOString()
+  });
+});
+
+// Fallback for non-stripping proxies
+app.get('/api/health', (req, res) => {
+  res.json({
+    success: true,
+    status: 'connected',
+    timestamp: new Date().toISOString()
+  });
+});
+
 // 404 handler
 app.use((req, res) => {
   res.status(404).json({
@@ -107,54 +125,56 @@ app.use((err, req, res, next) => {
   });
 });
 
-// Start server
+// Start server if run directly (not required for Vercel)
 const PORT = constants.PORT;
 
-app.listen(PORT, () => {
-  console.log('');
-  console.log('╔═══════════════════════════════════════════════════════════╗');
-  console.log('║                                                           ║');
-  console.log('║   ██╗   ██╗███╗   ██╗██╗████████╗███████╗ █████╗         ║');
-  console.log('║   ██║   ██║████╗  ██║██║╚══██╔══╝██╔════╝██╔══██╗        ║');
-  console.log('║   ██║   ██║██╔██╗ ██║██║   ██║   █████╗  ███████║        ║');
-  console.log('║   ██║   ██║██║╚██╗██║██║   ██║   ██╔══╝  ██╔══██║        ║');
-  console.log('║   ╚██████╔╝██║ ╚████║██║   ██║   ███████╗██║  ██║        ║');
-  console.log('║    ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝   ╚══════╝╚═╝  ╚═╝        ║');
-  console.log('║                                                           ║');
-  console.log('║   Decentralized Trust System for Anonymous Campus Rumors  ║');
-  console.log('║                                                           ║');
-  console.log('╚═══════════════════════════════════════════════════════════╝');
-  console.log('');
-  console.log(`Server running on http://localhost:${PORT}`);
-  console.log('');
-  console.log('API Endpoints:');
-  console.log('  GET  /                    - API info');
-  console.log('  GET  /status              - System status');
-  console.log('  ');
-  console.log('  Auth:');
-  console.log('  GET  /auth/public-key     - Get server public key');
-  console.log('  POST /auth/blind-sign     - Sign blinded token');
-  console.log('  POST /auth/register-token - Register token');
-  console.log('  ');
-  console.log('  Rumors:');
-  console.log('  POST /rumors              - Create rumor');
-  console.log('  GET  /rumors              - List rumors');
-  console.log('  GET  /rumors/:id          - Get rumor details');
-  console.log('  POST /rumors/:id/vote     - Vote on rumor');
-  console.log('  ');
-  console.log('  Admin:');
-  console.log('  GET  /admin/status        - Full system status');
-  console.log('  POST /admin/audit/trigger - Trigger audit');
-  console.log('');
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log('');
+    console.log('╔═══════════════════════════════════════════════════════════╗');
+    console.log('║                                                           ║');
+    console.log('║   ██╗   ██╗███╗   ██╗██╗████████╗███████╗ █████╗         ║');
+    console.log('║   ██║   ██║████╗  ██║██║╚══██╔══╝██╔════╝██╔══██╗        ║');
+    console.log('║   ██║   ██║██╔██╗ ██║██║   ██║   █████╗  ███████║        ║');
+    console.log('║   ██║   ██║██║╚██╗██║██║   ██║   ██╔══╝  ██╔══██║        ║');
+    console.log('║   ╚██████╔╝██║ ╚████║██║   ██║   ███████╗██║  ██║        ║');
+    console.log('║    ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝   ╚══════╝╚═╝  ╚═╝        ║');
+    console.log('║                                                           ║');
+    console.log('║   Decentralized Trust System for Anonymous Campus Rumors  ║');
+    console.log('║                                                           ║');
+    console.log('╚═══════════════════════════════════════════════════════════╝');
+    console.log('');
+    console.log(`Server running on http://localhost:${PORT}`);
+    console.log('');
+    console.log('API Endpoints:');
+    console.log('  GET  /                    - API info');
+    console.log('  GET  /status              - System status');
+    console.log('  ');
+    console.log('  Auth:');
+    console.log('  GET  /auth/public-key     - Get server public key');
+    console.log('  POST /auth/blind-sign     - Sign blinded token');
+    console.log('  POST /auth/register-token - Register token');
+    console.log('  ');
+    console.log('  Rumors:');
+    console.log('  POST /rumors              - Create rumor');
+    console.log('  GET  /rumors              - List rumors');
+    console.log('  GET  /rumors/:id          - Get rumor details');
+    console.log('  POST /rumors/:id/vote     - Vote on rumor');
+    console.log('  ');
+    console.log('  Admin:');
+    console.log('  GET  /admin/status        - Full system status');
+    console.log('  POST /admin/audit/trigger - Trigger audit');
+    console.log('');
 
-  // Schedule jobs
-  console.log('Scheduling jobs...');
-  auditLoop.scheduleAuditLoop();
-  archiver.scheduleArchiver();
-  console.log('');
-  console.log('UniTea is ready!');
-  console.log('');
-});
+    // Schedule jobs
+    console.log('Scheduling jobs...');
+    auditLoop.scheduleAuditLoop();
+    archiver.scheduleArchiver();
+    console.log('');
+    console.log('UniTea is ready!');
+    console.log('');
+  });
+}
 
 // Handle shutdown gracefully
 process.on('SIGINT', () => {

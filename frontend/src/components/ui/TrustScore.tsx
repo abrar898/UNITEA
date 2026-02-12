@@ -20,28 +20,28 @@ export default function TrustScore({ score, showLabel = false, size = 'md' }: Tr
 
   const percentage = (score / 5) * 100;
 
+  // Determine bar color based on score
+  let barColorClass = 'bg-laser'; // Default Low
+  if (score >= 4) barColorClass = 'bg-emerald shadow-[0_0_10px_#00ffa3]';
+  else if (score >= 3) barColorClass = 'bg-cyan shadow-[0_0_10px_#00f3ff]';
+  else if (score >= 2) barColorClass = 'bg-violet shadow-[0_0_10px_#bc13fe]';
+
   return (
-    <div className="flex items-center gap-2">
-      <div className="flex items-center gap-1">
+    <div className="flex items-center gap-3">
+      <div className="flex items-center gap-1 font-mono">
         <span className={`font-bold ${color} ${sizes[size]}`}>
           {score.toFixed(1)}
         </span>
-        <span className="text-chalk/20 text-sm">/5</span>
+        <span className="text-zinc-600 text-xs">/5</span>
       </div>
+
       {showLabel && (
-        <span className={`text-sm ${color}`}>{label}</span>
+        <span className={`text-xs font-bold uppercase tracking-wide ${color}`}>{label}</span>
       )}
-      <div className="flex-1 h-1.5 bg-chalk-ghost rounded-full overflow-hidden min-w-[60px]">
+
+      <div className="flex-1 h-2 bg-white/5 rounded-full overflow-hidden min-w-[80px] border border-white/5">
         <div
-          className={`h-full transition-all rounded-full ${
-            score >= 4
-              ? 'bg-flare'
-              : score >= 3
-              ? 'bg-mystic'
-              : score >= 2
-              ? 'bg-flare/60'
-              : 'bg-ember'
-          }`}
+          className={`h-full transition-all duration-500 rounded-full ${barColorClass}`}
           style={{ width: `${percentage}%` }}
         />
       </div>

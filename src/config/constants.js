@@ -59,6 +59,7 @@ module.exports = {
   APPROVED_EMAILS_FILE: 'data/approved-emails.json',
   USERS_FILE: 'data/users.json',
   RUMORS_FILE: 'data/rumors.json',
+  COMMENTS_FILE: 'data/comments.json',
   VOTES_FILE: 'data/votes.json',
   SERVER_KEYS_FILE: 'data/server-keys.json'
 };

@@ -11,9 +11,8 @@ interface CardProps {
 export default function Card({ children, className = '', onClick }: CardProps) {
   return (
     <div
-      className={`bg-void-light rounded-xl border border-chalk-ghost ${
-        onClick ? 'cursor-pointer hover:border-chalk-muted transition-all duration-300' : ''
-      } ${className}`}
+      className={`glass-card rounded-2xl overflow-hidden ${onClick ? 'cursor-pointer hover:border-cyan/30 transition-all duration-500' : ''
+        } ${className}`}
       onClick={onClick}
     >
       {children}
@@ -23,7 +22,7 @@ export default function Card({ children, className = '', onClick }: CardProps) {
 
 export function CardHeader({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`px-6 py-4 border-b border-chalk-ghost ${className}`}>
+    <div className={`px-6 py-5 border-b border-white/5 bg-white/5 ${className}`}>
       {children}
     </div>
   );
@@ -31,7 +30,7 @@ export function CardHeader({ children, className = '' }: { children: ReactNode; 
 
 export function CardBody({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`px-6 py-4 ${className}`}>
+    <div className={`px-6 py-5 ${className}`}>
       {children}
     </div>
   );
@@ -39,7 +38,7 @@ export function CardBody({ children, className = '' }: { children: ReactNode; cl
 
 export function CardFooter({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`px-6 py-4 border-t border-chalk-ghost bg-void/50 rounded-b-xl ${className}`}>
+    <div className={`px-6 py-5 border-t border-white/5 bg-black/20 ${className}`}>
       {children}
     </div>
   );

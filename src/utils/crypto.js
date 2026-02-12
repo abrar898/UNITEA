@@ -78,8 +78,8 @@ class CryptoUtils {
     try {
       // Convert hex to BigInt
       const blindedBigInt = BigInt('0x' + blindedToken);
-      const n = this.serverKey.keyPair.n;
-      const d = this.serverKey.keyPair.d;
+      const n = BigInt('0x' + this.serverKey.keyPair.n.toString(16));
+      const d = BigInt('0x' + this.serverKey.keyPair.d.toString(16));
 
       // Perform raw RSA signing: signature = blindedToken^d mod n
       const signatureBigInt = this.modPow(blindedBigInt, d, n);
@@ -101,8 +101,8 @@ class CryptoUtils {
       const tokenHash = this.hashToken(tokenId);
       const tokenBigInt = BigInt('0x' + tokenHash);
       const sigBigInt = BigInt('0x' + signature);
-      const n = this.serverKey.keyPair.n;
-      const e = this.serverKey.keyPair.e;
+      const n = BigInt('0x' + this.serverKey.keyPair.n.toString(16));
+      const e = BigInt('0x' + this.serverKey.keyPair.e.toString(16));
 
       // Verify: tokenHash === signature^e mod n
       const verified = this.modPow(sigBigInt, e, n);

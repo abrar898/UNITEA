@@ -283,6 +283,6 @@ export interface Database {
 }
 
 // Helper types
-export type Rumor = Database['public']['Tables']['rumors']['Row'];
+export type Rumor = Database['public']['Tables']['rumors']['Row'] & { isAuthor?: boolean };
 export type Vote = Database['public']['Tables']['votes']['Row'];
 export type User = Database['public']['Tables']['users']['Row'];

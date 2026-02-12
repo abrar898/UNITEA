@@ -1,65 +1,67 @@
 /**
- * Archiver Job
+ * Archiver Job (Supabase)
  *
  * Runs periodically to:
  * 1. Archive rumors older than 4 months
  * 2. Preserve trust score impacts (with decay)
- * 3. Clean up orphaned votes
  */
 
 const cron = require('node-cron');
-const Rumor = require('../models/Rumor');
-const Vote = require('../models/Vote');
+const { createServiceRoleClient } = require('../lib/supabase');
 const constants = require('../config/constants');
 
 let lastRunTime = null;
 let lastRunResult = null;
 
-/**
- * Run the archival process
- */
-function runArchival() {
-  console.log('[Archiver] Starting archival process...');
+function getArchiveCutoff() {
+  const cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - constants.ARCHIVE_MONTHS);
+  return cutoff.toISOString();
+}
 
+async function runArchival() {
+  console.log('[Archiver] Starting archival process...');
   const startTime = Date.now();
+  const supabase = createServiceRoleClient();
+
   const results = {
     timestamp: new Date().toISOString(),
     rumorsArchived: 0,
-    votesCleanedUp: 0,
-    details: []
+    details: [],
   };
 
   try {
-    // Get rumors ready for archival
-    const rumorsToArchive = Rumor.getRumorsForArchival();
+    const cutoff = getArchiveCutoff();
+    const { data: rumors, error } = await supabase
+      .from('rumors')
+      .select('id, created_at, state, confirm_votes, deny_votes')
+      .eq('archived', false)
+      .lt('created_at', cutoff);
 
-    console.log(`[Archiver] Found ${rumorsToArchive.length} rumors to archive`);
+    if (error) {
+      throw error;
+    }
 
-    for (const rumor of rumorsToArchive) {
-      // Archive the rumor
-      const archiveResult = Rumor.archiveRumor(rumor.id);
+    for (const rumor of rumors || []) {
+      const { error: updateError } = await supabase
+        .from('rumors')
+        .update({ archived: true, archived_at: new Date().toISOString() })
+        .eq('id', rumor.id);
 
-      if (archiveResult.success) {
-        results.rumorsArchived++;
+      if (!updateError) {
+        results.rumorsArchived += 1;
         results.details.push({
           rumorId: rumor.id,
-          createdAt: rumor.createdAt,
+          createdAt: rumor.created_at,
           state: rumor.state,
-          totalVotes: rumor.confirmVotes + rumor.denyVotes
+          totalVotes: Number(rumor.confirm_votes || 0) + Number(rumor.deny_votes || 0),
         });
       }
     }
 
-    // Clean up orphaned votes (votes for rumors that no longer exist)
-    const cleanupResult = cleanupOrphanedVotes();
-    results.votesCleanedUp = cleanupResult.cleaned;
-
     results.success = true;
     results.duration = Date.now() - startTime;
-
     console.log(`[Archiver] Archived ${results.rumorsArchived} rumors`);
-    console.log(`[Archiver] Cleaned up ${results.votesCleanedUp} orphaned votes`);
-
   } catch (error) {
     console.error('[Archiver] Error during archival:', error);
     results.success = false;
@@ -69,101 +71,51 @@ function runArchival() {
 
   lastRunTime = new Date();
   lastRunResult = results;
-
   return results;
 }
 
-/**
- * Clean up votes for rumors that no longer exist
- */
-function cleanupOrphanedVotes() {
-  const votes = Vote.loadVotes();
-  const rumors = Rumor.loadRumors();
-  const rumorIds = new Set(Object.keys(rumors));
-
-  const orphanedVoteIds = [];
-
-  for (const voteId in votes) {
-    if (!rumorIds.has(votes[voteId].rumorId)) {
-      orphanedVoteIds.push(voteId);
-    }
-  }
-
-  // Remove orphaned votes
-  for (const voteId of orphanedVoteIds) {
-    delete votes[voteId];
-  }
-
-  if (orphanedVoteIds.length > 0) {
-    Vote.saveVotes(votes);
-  }
-
-  return {
-    cleaned: orphanedVoteIds.length
-  };
-}
-
-/**
- * Schedule the archiver job
- * Runs DAILY at 3 AM UTC
- */
 function scheduleArchiver() {
   const job = cron.schedule('0 3 * * *', () => {
     console.log('[Archiver] Scheduled archival triggered');
     runArchival();
   }, {
     scheduled: true,
-    timezone: 'UTC'
+    timezone: 'UTC',
   });
 
   console.log('[Archiver] Archiver scheduled to run DAILY at 3 AM UTC');
-
   return job;
 }
 
-/**
- * Get archiver status
- */
-function getStatus() {
-  // Count rumors eligible for archival
-  const pendingArchival = Rumor.getRumorsForArchival().length;
+async function getStatus() {
+  const supabase = createServiceRoleClient();
+  const cutoff = getArchiveCutoff();
+
+  const { data: rumors, error } = await supabase
+    .from('rumors')
+    .select('id')
+    .eq('archived', false)
+    .lt('created_at', cutoff);
+
+  if (error) {
+    console.error('[Archiver] Status error:', error);
+  }
 
   return {
     lastRunTime: lastRunTime?.toISOString() || null,
     lastRunResult: lastRunResult ? {
       success: lastRunResult.success,
       rumorsArchived: lastRunResult.rumorsArchived,
-      votesCleanedUp: lastRunResult.votesCleanedUp,
-      duration: lastRunResult.duration
+      duration: lastRunResult.duration,
     } : null,
-    pendingArchival,
-    archiveThresholdMonths: constants.ARCHIVE_MONTHS
+    pendingArchival: (rumors || []).length,
+    archiveThresholdMonths: constants.ARCHIVE_MONTHS,
   };
 }
 
-/**
- * Manually trigger archival (for testing/admin)
- */
-function triggerManualArchival() {
+async function triggerManualArchival() {
   console.log('[Archiver] Manual archival triggered');
   return runArchival();
-}
-
-/**
- * Get list of rumors pending archival
- */
-function getPendingArchivalList() {
-  const rumors = Rumor.getRumorsForArchival();
-
-  return rumors.map(r => ({
-    id: r.id,
-    createdAt: r.createdAt,
-    state: r.state,
-    totalVotes: r.confirmVotes + r.denyVotes,
-    ageMonths: Math.floor(
-      (Date.now() - new Date(r.createdAt).getTime()) / (30 * 24 * 60 * 60 * 1000)
-    )
-  }));
 }
 
 module.exports = {
@@ -171,6 +123,4 @@ module.exports = {
   runArchival,
   triggerManualArchival,
   getStatus,
-  getPendingArchivalList,
-  cleanupOrphanedVotes
 };

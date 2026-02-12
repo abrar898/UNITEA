@@ -18,104 +18,71 @@ export default function FloatingAction({ onRumorCreated }: FloatingActionProps) 
   const handleClick = () => {
     if (isAuthenticated) {
       setShowCreate(true);
+    } else {
+      // Maybe trigger login or show tooltip
     }
   };
 
   return (
     <>
-      <motion.div
-        className="fixed bottom-8 right-8 z-50"
-        initial={{ scale: 0, rotate: -180 }}
-        animate={{ scale: 1, rotate: 0 }}
-        transition={{ type: 'spring', stiffness: 200, damping: 20 }}
-      >
+      <div className="fixed bottom-8 right-8 z-50 flex flex-col items-end gap-2 group">
+        {/* Tooltip */}
+        <AnimatePresence>
+          {isHovered && (
+            <motion.div
+              initial={{ opacity: 0, x: 20, scale: 0.9 }}
+              animate={{ opacity: 1, x: -10, scale: 1 }}
+              exit={{ opacity: 0, x: 20, scale: 0.9 }}
+              className="bg-black/80 backdrop-blur-md px-4 py-2 rounded-lg border border-white/10 shadow-[0_10px_30px_rgba(0,0,0,0.5)] flex items-center gap-2 mb-2 mr-2 absolute right-full top-1/2 -translate-y-1/2 whitespace-nowrap"
+            >
+              <div className="w-2 h-2 rounded-full bg-cyan animate-pulse shadow-[0_0_5px_#00f3ff]" />
+              <p className="text-xs font-bold text-white tracking-widest uppercase">
+                {isAuthenticated ? 'Broadcast Signal' : 'Login Required'}
+              </p>
+              {/* Arrow */}
+              <div className="absolute right-[-5px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 bg-black/80 border-t border-r border-white/10 rotate-45 transform" />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         <motion.button
           onClick={handleClick}
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
-          className="relative w-16 h-16 rounded-full bg-gradient-to-br from-primary via-primary to-accent shadow-2xl shadow-primary/40 flex items-center justify-center overflow-hidden group"
+          className="relative w-16 h-16 rounded-full bg-cyan shadow-[0_0_30px_rgba(0,243,255,0.4)] flex items-center justify-center overflow-hidden hover:shadow-[0_0_50px_rgba(0,243,255,0.6)] hover:bg-white transition-all duration-300"
           whileHover={{ scale: 1.1 }}
-          whileTap={{ scale: 0.95 }}
-          animate={{
-            boxShadow: [
-              '0 0 20px rgba(107, 76, 190, 0.4)',
-              '0 0 40px rgba(107, 76, 190, 0.6)',
-              '0 0 20px rgba(107, 76, 190, 0.4)',
-            ],
-          }}
-          transition={{
-            repeat: Infinity,
-            duration: 3,
-            ease: 'easeInOut',
-          }}
+          whileTap={{ scale: 0.9 }}
           aria-label="Post a rumor"
         >
-          {/* Animated background glow */}
-          <motion.div
-            className="absolute inset-0 bg-gradient-to-br from-accent to-primary opacity-0 group-hover:opacity-100"
-            animate={{
-              rotate: isHovered ? 360 : 0,
-            }}
-            transition={{ duration: 1, ease: 'linear' }}
-          />
+          <div className="absolute inset-0 bg-gradient-to-tr from-cyan to-white opacity-0 hover:opacity-100 transition-opacity duration-300" />
 
-          {/* Tea cup icon that morphs to plus */}
           <AnimatePresence mode="wait">
             {isHovered ? (
               <motion.div
                 key="plus"
-                initial={{ scale: 0, rotate: -90 }}
-                animate={{ scale: 1, rotate: 0 }}
-                exit={{ scale: 0, rotate: 90 }}
-                transition={{ duration: 0.3 }}
-                className="relative z-10"
+                initial={{ rotate: -90, opacity: 0 }}
+                animate={{ rotate: 0, opacity: 1 }}
+                exit={{ rotate: 90, opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="z-10"
               >
-                <Plus className="w-7 h-7 text-ink" strokeWidth={3} />
+                <Plus className="w-8 h-8 text-black" strokeWidth={3} />
               </motion.div>
             ) : (
               <motion.div
                 key="coffee"
-                initial={{ scale: 0, rotate: 90 }}
-                animate={{ scale: 1, rotate: 0 }}
-                exit={{ scale: 0, rotate: -90 }}
-                transition={{ duration: 0.3 }}
-                className="relative z-10"
+                initial={{ rotate: 90, opacity: 0 }}
+                animate={{ rotate: 0, opacity: 1 }}
+                exit={{ rotate: -90, opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="z-10"
               >
-                <Coffee className="w-7 h-7 text-ink" strokeWidth={2} />
+                <Coffee className="w-8 h-8 text-black" strokeWidth={2.5} />
               </motion.div>
             )}
           </AnimatePresence>
-
-          {/* Pulsing ring effect */}
-          <motion.div
-            className="absolute inset-0 rounded-full border-2 border-accent/30"
-            animate={{
-              scale: [1, 1.5, 1],
-              opacity: [0.6, 0, 0.6],
-            }}
-            transition={{
-              repeat: Infinity,
-              duration: 2,
-              ease: 'easeOut',
-            }}
-          />
         </motion.button>
-
-        {/* Tooltip */}
-        {isHovered && (
-          <motion.div
-            initial={{ opacity: 0, x: 10 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 10 }}
-            className="absolute right-20 top-1/2 -translate-y-1/2 bg-ink-lighter px-4 py-2 rounded-lg border border-primary/20 shadow-xl"
-          >
-            <p className="text-sm font-medium text-base whitespace-nowrap">
-              {isAuthenticated ? 'Post a Rumor' : 'Login to Post'}
-            </p>
-            <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-full w-0 h-0 border-t-8 border-t-transparent border-l-8 border-l-ink-lighter border-b-8 border-b-transparent" />
-          </motion.div>
-        )}
-      </motion.div>
+      </div>
 
       <CreateRumorModal
         isOpen={showCreate}

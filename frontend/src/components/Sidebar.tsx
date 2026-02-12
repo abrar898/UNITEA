@@ -84,24 +84,24 @@ export default function Sidebar() {
             initial="hidden"
             whileInView="visible"
             viewport={viewportConfig}
-            className="bg-primary/5 rounded-xl border border-primary/20 p-5 backdrop-blur-sm"
+            className="neon-panel rounded-xl p-5"
           >
             <div className="flex items-center gap-2 mb-4">
-              <Shield className="w-4 h-4 text-primary" />
-              <h3 className="font-semibold text-white text-sm">My Trust Score</h3>
+              <Shield className="w-4 h-4 text-ink" />
+              <h3 className="font-semibold text-ink text-sm">My Trust Score</h3>
             </div>
             <div className="flex flex-col gap-4">
               <div className="flex items-center justify-between">
-                <span className="text-sm text-base-muted">Current Score</span>
+                <span className="text-sm text-ink/50">Current Score</span>
                 <TrustScore score={userStats.trustScore} />
               </div>
-              <div className="grid grid-cols-2 gap-2 text-xs text-base-dim">
-                <div className="bg-white/5 p-2 rounded text-center">
-                  <span className="block font-bold text-white text-lg">{userStats.rumorsPosted}</span>
+              <div className="grid grid-cols-2 gap-2 text-xs text-ink/60">
+                <div className="neon-frame rounded-xl p-2 text-center">
+                  <span className="block font-bold text-flare text-lg glow-yellow">{userStats.rumorsPosted}</span>
                   Rumors
                 </div>
-                <div className="bg-white/5 p-2 rounded text-center">
-                  <span className="block font-bold text-white text-lg">{userStats.totalVotes}</span>
+                <div className="neon-frame rounded-xl p-2 text-center">
+                  <span className="block font-bold text-flare text-lg glow-yellow">{userStats.totalVotes}</span>
                   Votes
                 </div>
               </div>
@@ -115,16 +115,16 @@ export default function Sidebar() {
           initial="hidden"
           whileInView="visible"
           viewport={viewportConfig}
-          className="bg-white/5 rounded-xl border border-white/10 p-5"
+          className="neon-panel rounded-xl p-5"
         >
           <div className="flex items-center gap-2 mb-4">
-            <TrendingUp className="w-4 h-4 text-primary" />
-            <h3 className="font-semibold text-white text-sm">Trending</h3>
+            <TrendingUp className="w-4 h-4 text-ink" />
+            <h3 className="font-semibold text-ink text-sm">Trending</h3>
           </div>
           {trending.length > 0 ? (
             <ul className="space-y-3">
               {trending.map((r) => (
-                <li key={r.id} className="text-sm text-white/70 leading-snug line-clamp-2">
+                <li key={r.id} className="text-sm text-ink/70 leading-snug line-clamp-2">
                   {r.content}
                 </li>
               ))}
@@ -140,11 +140,11 @@ export default function Sidebar() {
           initial="hidden"
           whileInView="visible"
           viewport={viewportConfig}
-          className="bg-white/5 rounded-xl border border-white/10 p-5"
+          className="neon-panel rounded-xl p-5"
         >
           <div className="flex items-center gap-2 mb-4">
-            <Zap className="w-4 h-4 text-accent" />
-            <h3 className="font-semibold text-white text-sm">Categories</h3>
+            <Zap className="w-4 h-4 text-sage" />
+            <h3 className="font-semibold text-ink text-sm">Categories</h3>
           </div>
           {topCategories.length > 0 ? (
             <div className="flex flex-wrap gap-2">
@@ -165,16 +165,16 @@ export default function Sidebar() {
           initial="hidden"
           whileInView="visible"
           viewport={viewportConfig}
-          className="bg-white/5 rounded-xl border border-white/10 p-5"
+          className="neon-panel rounded-xl p-5"
         >
           <div className="flex items-center gap-2 mb-4">
-            <CheckCircle className="w-4 h-4 text-green-600" />
-            <h3 className="font-semibold text-white text-sm">Recently Confirmed</h3>
+            <CheckCircle className="w-4 h-4 text-sage" />
+            <h3 className="font-semibold text-ink text-sm">Recently Confirmed</h3>
           </div>
           {confirmed.length > 0 ? (
             <ul className="space-y-3">
               {confirmed.map((r) => (
-                <li key={r.id} className="text-sm text-white/70 leading-snug line-clamp-2">
+                <li key={r.id} className="text-sm text-ink/70 leading-snug line-clamp-2">
                   {r.content}
                 </li>
               ))}

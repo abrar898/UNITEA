@@ -1,146 +1,171 @@
 /**
- * Retroactive Audit Service - Phase 3 Defense
+ * Retroactive Audit Service - Phase 3 Defense (Supabase)
  *
- * Runs periodically (every 24 hours) to:
+ * Runs periodically to:
  * 1. Determine "Emergent Truth" for mature rumors
  * 2. Reward users who aligned with truth (+trust)
  * 3. Penalize users who opposed truth (-trust)
  * 4. Apply forgetting factor to old impacts
  */
 
-const Rumor = require('../models/Rumor');
-const Vote = require('../models/Vote');
-const User = require('../models/User');
+const { createServiceRoleClient } = require('../lib/supabase');
 const constants = require('../config/constants');
 
-/**
- * Determine the emergent truth for a rumor based on weighted votes
- *
- * @param {Object} rumor - Rumor object
- * @returns {string} - 'CONFIRMED', 'DENIED', or 'UNDETERMINED'
- */
 function determineEmergentTruth(rumor) {
-  const total = rumor.weightedConfirmVotes + rumor.weightedDenyVotes;
+  const weightedConfirm = Number(rumor.weighted_confirm_votes || 0);
+  const weightedDeny = Number(rumor.weighted_deny_votes || 0);
+  const total = weightedConfirm + weightedDeny;
 
-  if (total === 0) {
-    return 'UNDETERMINED';
-  }
+  if (total === 0) return 'UNDETERMINED';
 
-  const confirmRatio = rumor.weightedConfirmVotes / total;
-
-  // Need clear majority (>60%) to determine truth
-  if (confirmRatio > 0.6) {
-    return 'CONFIRMED';
-  } else if (confirmRatio < 0.4) {
-    return 'DENIED';
-  }
-
+  const confirmRatio = weightedConfirm / total;
+  if (confirmRatio > 0.6) return 'CONFIRMED';
+  if (confirmRatio < 0.4) return 'DENIED';
   return 'UNDETERMINED';
 }
 
-/**
- * Audit a single rumor and update user trust scores
- *
- * @param {string} rumorId - Rumor to audit
- * @returns {Object} - Audit results
- */
-function auditRumor(rumorId) {
-  const rumor = Rumor.getRumorById(rumorId);
+function clampTrust(score) {
+  return Math.max(constants.MIN_TRUST_SCORE, Math.min(constants.MAX_TRUST_SCORE, score));
+}
 
-  if (!rumor) {
-    return { success: false, error: 'Rumor not found' };
+function computeFinalWeight(vote) {
+  const base = Number(vote.base_weight || 1);
+  const semantic = Number(vote.semantic_weight || 1);
+  const collusion = Number(vote.collusion_weight || 1);
+  return base * semantic * collusion;
+}
+
+async function auditRumor(rumor, supabase) {
+  const emergentTruth = determineEmergentTruth(rumor);
+  const now = new Date().toISOString();
+  const newState = emergentTruth === 'UNDETERMINED'
+    ? constants.RUMOR_STATES.FINALIZED
+    : constants.RUMOR_STATES.EMERGENT_TRUTH;
+
+  await supabase
+    .from('rumors')
+    .update({
+      emergent_truth: emergentTruth,
+      state: newState,
+      state_changed_at: now,
+      finalized_at: now,
+    })
+    .eq('id', rumor.id);
+
+  const { data: votes, error: votesError } = await supabase
+    .from('votes')
+    .select('id, voter_token_id, vote_type, final_weight, base_weight, semantic_weight, collusion_weight')
+    .eq('rumor_id', rumor.id);
+
+  if (votesError) {
+    console.error('RetroactiveAudit fetch votes error:', votesError);
+    return { success: false, error: 'Failed to fetch votes' };
   }
 
-  // Determine emergent truth
-  const emergentTruth = determineEmergentTruth(rumor);
-
-  // Set the rumor's emergent truth
-  Rumor.setEmergentTruth(rumorId, emergentTruth);
-
-  // Get all votes for this rumor
-  const votes = Vote.getVotesForRumor(rumorId);
-
-  if (votes.length === 0) {
-    // Finalize without user updates
-    Rumor.finalizeRumor(rumorId);
+  if (!votes || votes.length === 0) {
     return {
       success: true,
-      rumorId,
+      rumorId: rumor.id,
       emergentTruth,
       usersUpdated: 0,
       rewarded: 0,
-      penalized: 0
+      penalized: 0,
     };
   }
 
-  // Determine correct vote type based on emergent truth
   let correctVoteType = null;
-  if (emergentTruth === 'CONFIRMED') {
-    correctVoteType = constants.VOTE_TYPES.CONFIRM;
-  } else if (emergentTruth === 'DENIED') {
-    correctVoteType = constants.VOTE_TYPES.DENY;
-  }
+  if (emergentTruth === 'CONFIRMED') correctVoteType = constants.VOTE_TYPES.CONFIRM;
+  if (emergentTruth === 'DENIED') correctVoteType = constants.VOTE_TYPES.DENY;
 
-  // Calculate trust updates for each user
-  const trustUpdates = [];
+  const trustUpdates = new Map();
   let rewarded = 0;
   let penalized = 0;
 
   for (const vote of votes) {
     if (emergentTruth === 'UNDETERMINED') {
-      // No reward or penalty for undetermined rumors
-      Vote.markVoteAudited(vote.id, null);
+      await supabase
+        .from('votes')
+        .update({ audited: true, aligned_with_truth: null, audited_at: now })
+        .eq('id', vote.id);
       continue;
     }
 
-    const aligned = vote.voteType === correctVoteType;
+    const aligned = vote.vote_type === correctVoteType;
+    const weight = Number(vote.final_weight) || computeFinalWeight(vote);
+    const delta = aligned
+      ? constants.TRUST_REWARD * weight
+      : -constants.TRUST_PENALTY * weight;
 
-    // Calculate delta based on vote weight
-    // Weighted votes have more impact on trust changes
-    let delta;
-    if (aligned) {
-      delta = constants.TRUST_REWARD * vote.finalWeight;
-      rewarded++;
-    } else {
-      delta = -constants.TRUST_PENALTY * vote.finalWeight;
-      penalized++;
+    if (aligned) rewarded += 1;
+    else penalized += 1;
+
+    if (!trustUpdates.has(vote.voter_token_id)) {
+      trustUpdates.set(vote.voter_token_id, { delta: 0, correct: 0, incorrect: 0 });
     }
+    const entry = trustUpdates.get(vote.voter_token_id);
+    entry.delta += delta;
+    if (aligned) entry.correct += 1;
+    else entry.incorrect += 1;
 
-    trustUpdates.push({
-      tokenId: vote.voterTokenId,
-      delta,
-      correct: aligned
-    });
-
-    Vote.markVoteAudited(vote.id, aligned);
+    await supabase
+      .from('votes')
+      .update({ audited: true, aligned_with_truth: aligned, audited_at: now })
+      .eq('id', vote.id);
   }
 
-  // Batch update trust scores
-  if (trustUpdates.length > 0) {
-    User.batchUpdateTrustScores(trustUpdates);
-  }
+  const tokenIds = Array.from(trustUpdates.keys());
+  if (tokenIds.length > 0) {
+    const { data: users, error: usersError } = await supabase
+      .from('users')
+      .select('token_id, trust_score, correct_votes, incorrect_votes')
+      .in('token_id', tokenIds);
 
-  // Finalize the rumor
-  Rumor.finalizeRumor(rumorId);
+    if (usersError) {
+      console.error('RetroactiveAudit fetch users error:', usersError);
+    } else {
+      for (const user of users || []) {
+        const update = trustUpdates.get(user.token_id);
+        if (!update) continue;
+        const newScore = clampTrust(Number(user.trust_score || 0) + update.delta);
+        const newCorrect = Number(user.correct_votes || 0) + update.correct;
+        const newIncorrect = Number(user.incorrect_votes || 0) + update.incorrect;
+
+        await supabase
+          .from('users')
+          .update({
+            trust_score: newScore,
+            correct_votes: newCorrect,
+            incorrect_votes: newIncorrect,
+          })
+          .eq('token_id', user.token_id);
+      }
+    }
+  }
 
   return {
     success: true,
-    rumorId,
+    rumorId: rumor.id,
     emergentTruth,
-    usersUpdated: trustUpdates.length,
+    usersUpdated: trustUpdates.size,
     rewarded,
-    penalized
+    penalized,
   };
 }
 
-/**
- * Run full audit cycle on all eligible rumors
- *
- * @returns {Object} - Audit cycle summary
- */
-function runAuditCycle() {
-  // Get all rumors past the consensus window that aren't finalized
-  const pendingRumors = Rumor.getAllRumors({ pendingAudit: true });
+async function runAuditCycle(supabase = createServiceRoleClient()) {
+  const cutoff = new Date(Date.now() - constants.CONSENSUS_WINDOW_HOURS * 60 * 60 * 1000).toISOString();
+
+  const { data: rumors, error } = await supabase
+    .from('rumors')
+    .select('id, weighted_confirm_votes, weighted_deny_votes, state, created_at')
+    .eq('archived', false)
+    .neq('state', constants.RUMOR_STATES.FINALIZED)
+    .lte('created_at', cutoff);
+
+  if (error) {
+    console.error('RetroactiveAudit pending rumors error:', error);
+    return { processed: 0, confirmed: 0, denied: 0, undetermined: 0, totalRewarded: 0, totalPenalized: 0, details: [] };
+  }
 
   const results = {
     processed: 0,
@@ -149,157 +174,70 @@ function runAuditCycle() {
     undetermined: 0,
     totalRewarded: 0,
     totalPenalized: 0,
-    details: []
+    details: [],
   };
 
-  for (const rumor of pendingRumors) {
-    const auditResult = auditRumor(rumor.id);
+  for (const rumor of rumors || []) {
+    const auditResult = await auditRumor(rumor, supabase);
+    if (!auditResult.success) continue;
 
-    if (auditResult.success) {
-      results.processed++;
+    results.processed += 1;
+    if (auditResult.emergentTruth === 'CONFIRMED') results.confirmed += 1;
+    else if (auditResult.emergentTruth === 'DENIED') results.denied += 1;
+    else results.undetermined += 1;
 
-      if (auditResult.emergentTruth === 'CONFIRMED') {
-        results.confirmed++;
-      } else if (auditResult.emergentTruth === 'DENIED') {
-        results.denied++;
-      } else {
-        results.undetermined++;
-      }
+    results.totalRewarded += auditResult.rewarded || 0;
+    results.totalPenalized += auditResult.penalized || 0;
+    results.details.push({
+      rumorId: rumor.id,
+      emergentTruth: auditResult.emergentTruth,
+      rewarded: auditResult.rewarded,
+      penalized: auditResult.penalized,
+    });
+  }
 
-      results.totalRewarded += auditResult.rewarded || 0;
-      results.totalPenalized += auditResult.penalized || 0;
-
-      results.details.push({
-        rumorId: rumor.id,
-        emergentTruth: auditResult.emergentTruth,
-        rewarded: auditResult.rewarded,
-        penalized: auditResult.penalized
-      });
-    }
+  if (results.processed > 0) {
+    await supabase.from('audit_logs').insert({
+      audit_type: 'retroactive_audit',
+      rumors_processed: results.processed,
+      users_rewarded: results.totalRewarded,
+      users_penalized: results.totalPenalized,
+      duration_ms: null,
+      success: true,
+      details: results,
+    });
   }
 
   return results;
 }
 
-/**
- * Apply forgetting factor to all user trust scores
- * This decays old trust impacts over time
- *
- * @returns {Object} - Decay application summary
- */
-function applyTrustDecay() {
-  const users = User.loadUsers();
+async function applyTrustDecay(supabase = createServiceRoleClient()) {
+  const { data: users, error } = await supabase
+    .from('users')
+    .select('token_id, trust_score');
+
+  if (error) {
+    console.error('RetroactiveAudit trust decay fetch error:', error);
+    return { success: false, usersUpdated: 0 };
+  }
+
   let updated = 0;
+  const mean = constants.INITIAL_TRUST_SCORE;
 
-  for (const tokenId in users) {
-    const user = users[tokenId];
-    const oldScore = user.trustScore;
-
-    // Apply forgetting factor
-    // Scores drift toward the mean (2.5) over time
-    const mean = constants.INITIAL_TRUST_SCORE;
+  for (const user of users || []) {
+    const oldScore = Number(user.trust_score || mean);
     const newScore = mean + (oldScore - mean) * constants.FORGETTING_FACTOR;
 
     if (Math.abs(newScore - oldScore) > 0.001) {
-      users[tokenId].trustScore = newScore;
-      updated++;
+      await supabase
+        .from('users')
+        .update({ trust_score: newScore })
+        .eq('token_id', user.token_id);
+      updated += 1;
     }
   }
 
-  User.saveUsers(users);
-
-  return {
-    success: true,
-    usersUpdated: updated
-  };
-}
-
-/**
- * Get audit statistics
- */
-function getStats() {
-  const rumors = Rumor.loadRumors();
-  const rumorList = Object.values(rumors);
-
-  const finalized = rumorList.filter(r =>
-    r.state === constants.RUMOR_STATES.FINALIZED ||
-    r.state === constants.RUMOR_STATES.EMERGENT_TRUTH
-  );
-
-  const confirmed = finalized.filter(r => r.emergentTruth === 'CONFIRMED').length;
-  const denied = finalized.filter(r => r.emergentTruth === 'DENIED').length;
-  const undetermined = finalized.filter(r => r.emergentTruth === 'UNDETERMINED').length;
-
-  const votes = Vote.loadVotes();
-  const voteList = Object.values(votes);
-  const auditedVotes = voteList.filter(v => v.audited);
-
-  return {
-    totalFinalized: finalized.length,
-    confirmed,
-    denied,
-    undetermined,
-    auditedVotes: auditedVotes.length,
-    pendingAudit: Rumor.getAllRumors({ pendingAudit: true }).length
-  };
-}
-
-/**
- * Preview what audit would do without applying changes
- *
- * @param {string} rumorId - Rumor to preview
- * @returns {Object} - Preview of audit actions
- */
-function previewAudit(rumorId) {
-  const rumor = Rumor.getRumorById(rumorId);
-
-  if (!rumor) {
-    return { success: false, error: 'Rumor not found' };
-  }
-
-  const emergentTruth = determineEmergentTruth(rumor);
-  const votes = Vote.getVotesForRumor(rumorId);
-
-  let correctVoteType = null;
-  if (emergentTruth === 'CONFIRMED') {
-    correctVoteType = constants.VOTE_TYPES.CONFIRM;
-  } else if (emergentTruth === 'DENIED') {
-    correctVoteType = constants.VOTE_TYPES.DENY;
-  }
-
-  const preview = votes.map(vote => {
-    const aligned = correctVoteType ? vote.voteType === correctVoteType : null;
-    let delta = 0;
-
-    if (aligned === true) {
-      delta = constants.TRUST_REWARD * vote.finalWeight;
-    } else if (aligned === false) {
-      delta = -constants.TRUST_PENALTY * vote.finalWeight;
-    }
-
-    const user = User.getUserByToken(vote.voterTokenId);
-
-    return {
-      voteId: vote.id,
-      voterTokenId: vote.voterTokenId.substring(0, 8) + '...',
-      voteType: vote.voteType,
-      aligned,
-      currentTrustScore: user?.trustScore,
-      trustDelta: delta,
-      projectedTrustScore: user ? Math.max(0, Math.min(5, user.trustScore + delta)) : null
-    };
-  });
-
-  return {
-    success: true,
-    rumorId,
-    emergentTruth,
-    confirmRatio: (rumor.weightedConfirmVotes /
-      (rumor.weightedConfirmVotes + rumor.weightedDenyVotes) || 0).toFixed(3),
-    votes: preview,
-    wouldReward: preview.filter(p => p.aligned === true).length,
-    wouldPenalize: preview.filter(p => p.aligned === false).length
-  };
+  return { success: true, usersUpdated: updated };
 }
 
 module.exports = {
@@ -307,6 +245,4 @@ module.exports = {
   auditRumor,
   runAuditCycle,
   applyTrustDecay,
-  previewAudit,
-  getStats
 };

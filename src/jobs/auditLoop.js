@@ -41,23 +41,23 @@ async function runAuditCycle() {
   try {
     // Phase 0: Auto-process NEUTRAL rumors for velocity anomalies
     console.log('[AuditLoop] Phase 0: Checking velocity anomalies...');
-    results.phases.gatekeeper = gatekeeper.autoProcessRumors();
+    results.phases.gatekeeper = await gatekeeper.autoProcessRumors();
 
     // Phase 1: Process semantic analysis on PROBATION rumors
     console.log('[AuditLoop] Phase 1: Running semantic analysis...');
-    results.phases.semanticJudge = semanticJudge.processProbationRumors();
+    results.phases.semanticJudge = await semanticJudge.processProbationRumors();
 
     // Phase 2: Run anti-collusion analysis
     console.log('[AuditLoop] Phase 2: Running anti-collusion analysis...');
-    results.phases.antiCollusion = antiCollusion.runCollusionAnalysis();
+    results.phases.antiCollusion = await antiCollusion.runCollusionAnalysis();
 
     // Phase 3: Run retroactive audit (determine truth, update trust)
     console.log('[AuditLoop] Phase 3: Running retroactive audit...');
-    results.phases.retroactiveAudit = retroactiveAudit.runAuditCycle();
+    results.phases.retroactiveAudit = await retroactiveAudit.runAuditCycle();
 
     // Phase 4: Apply trust decay
     console.log('[AuditLoop] Phase 4: Applying trust decay...');
-    results.phases.trustDecay = retroactiveAudit.applyTrustDecay();
+    results.phases.trustDecay = await retroactiveAudit.applyTrustDecay();
 
     results.success = true;
     results.duration = Date.now() - startTime;

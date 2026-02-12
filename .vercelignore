@@ -1,0 +1,8 @@
+coverage
+public
+frontend
+.env
+.git
+node_modules
+test
+unityx.zip

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { useAuthStore } from '@/lib/store';
+import { signPayload } from '@/lib/identity';
 import { CATEGORIES } from '@/lib/constants';
 import { AlertCircle, CheckCircle, MessageCircle } from 'lucide-react';
 import Captcha from '@/components/ui/Captcha';
@@ -25,7 +26,7 @@ export default function CreateRumorModal({
   const [isLoading, setIsLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [captchaValid, setCaptchaValid] = useState(false);
-  const { tokenId, signature, isAuthenticated } = useAuthStore();
+  const { tokenId, signature, isAuthenticated, privateKey, fingerprint, publicKeyJwk } = useAuthStore();
 
   const handleCreate = async () => {
     if (!content.trim()) return;
@@ -38,6 +39,15 @@ export default function CreateRumorModal({
     setIsLoading(true);
 
     try {
+      const clientTimestamp = new Date().toISOString();
+      let clientSignature: string | null = null;
+      if (privateKey && fingerprint) {
+        clientSignature = await signPayload(
+          privateKey,
+          `${content.trim()}|${category}|${clientTimestamp}`
+        );
+      }
+
       const response = await fetch('/api/rumors', {
         method: 'POST',
         headers: {
@@ -45,7 +55,14 @@ export default function CreateRumorModal({
           'X-Token-ID': tokenId,
           'X-Signature': signature,
         },
-        body: JSON.stringify({ content: content.trim(), category }),
+        body: JSON.stringify({
+          content: content.trim(),
+          category,
+          clientPublicKey: publicKeyJwk || undefined,
+          clientFingerprint: fingerprint || undefined,
+          clientSignature: clientSignature || undefined,
+          clientTimestamp,
+        }),
       });
 
       const data = await response.json();
@@ -86,28 +103,28 @@ export default function CreateRumorModal({
       <div className="p-6">
         {success ? (
           <div className="text-center py-8">
-            <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
-            <h3 className="text-lg font-semibold text-green-700">Rumor Posted!</h3>
+            <CheckCircle className="w-16 h-16 text-flare mx-auto mb-4" />
+            <h3 className="text-lg font-semibold text-flare">Rumor Posted!</h3>
             <p className="text-ink/40 mt-2">Others can now vote on it</p>
           </div>
         ) : (
           <>
             {!isAuthenticated && (
-              <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg flex items-center gap-2 text-yellow-700">
+              <div className="mb-4 p-3 bg-flare/10 border border-flare/40 rounded-lg flex items-center gap-2 text-flare">
                 <AlertCircle className="w-5 h-5" />
                 <span>Please register or login to post rumors</span>
               </div>
             )}
 
             {error && (
-              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-red-700">
+              <div className="mb-4 p-3 bg-ember/20 border border-ember/50 rounded-lg flex items-center gap-2 text-ember">
                 <AlertCircle className="w-5 h-5" />
                 <span>{error}</span>
               </div>
             )}
 
-            <div className="flex items-center gap-3 mb-6 p-4 bg-ink-light rounded-lg border border-primary/20">
-              <MessageCircle className="w-8 h-8 text-primary" />
+            <div className="flex items-center gap-3 mb-6 p-4 bg-void-light rounded-lg border border-ink/10">
+              <MessageCircle className="w-8 h-8 text-ink" />
               <div>
                 <h3 className="font-semibold text-ink">Anonymous Posting</h3>
                 <p className="text-sm text-ink/60">
@@ -123,7 +140,7 @@ export default function CreateRumorModal({
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2 border border-ink/15 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary"
+                className="w-full px-3 py-2 border border-ink/15 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-clay/40 focus:border-ink/40 bg-paper text-ink"
               >
                 {CATEGORIES.map((cat) => (
                   <option key={cat.value} value={cat.value}>
@@ -141,7 +158,7 @@ export default function CreateRumorModal({
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 placeholder="What's the rumor you've heard?"
-                className="w-full px-3 py-2 border border-ink/15 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary min-h-[120px]"
+                className="w-full px-3 py-2 border border-ink/15 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-clay/40 focus:border-ink/40 min-h-[120px] bg-paper text-ink"
                 maxLength={2000}
               />
               <p className="text-sm text-ink/40 mt-1">

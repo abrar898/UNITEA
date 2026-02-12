@@ -7,7 +7,7 @@ import Badge from '@/components/ui/Badge';
 import TrustScore from '@/components/ui/TrustScore';
 import VoteModal from './VoteModal';
 import { STATE_CONFIG } from '@/lib/constants';
-import { ThumbsUp, ThumbsDown, MessageSquare, Clock, Sparkles } from 'lucide-react';
+import { MessageSquare, Clock, Sparkles, BarChart3 } from 'lucide-react';
 import type { RumorState } from '@/lib/supabase/types';
 
 interface RumorCardProps {
@@ -20,6 +20,8 @@ interface RumorCardProps {
   denyVotes: number;
   emergentTruth: string | null;
   createdAt: string;
+  commentCount?: number;
+  isAuthor?: boolean;
   onVote?: () => void;
   onClick?: () => void;
 }
@@ -34,6 +36,8 @@ export default function RumorCard({
   denyVotes,
   emergentTruth,
   createdAt,
+  commentCount = 0,
+  isAuthor,
   onVote,
   onClick,
 }: RumorCardProps) {
@@ -44,15 +48,14 @@ export default function RumorCard({
 
   const formatDate = (date: string) => {
     const d = new Date(date);
-    const now = new Date();
-    const diff = now.getTime() - d.getTime();
-    const hours = Math.floor(diff / (1000 * 60 * 60));
-    const days = Math.floor(hours / 24);
-
-    if (hours < 1) return 'Just now';
-    if (hours < 24) return `${hours}h ago`;
-    if (days < 7) return `${days}d ago`;
-    return d.toLocaleDateString();
+    if (Number.isNaN(d.getTime())) return 'Unknown';
+    return d.toLocaleString([], {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
   };
 
   const getStateBadge = () => {
@@ -89,7 +92,7 @@ export default function RumorCard({
         onMouseLeave={() => setIsHovered(false)}
         whileHover={{ y: -4, scale: 1.01 }}
         transition={{ duration: 0.3, ease: 'easeOut' }}
-        className={`relative bg-ink-lighter rounded-2xl border border-primary/10 overflow-hidden transition-all duration-300 ${isHovered ? 'border-primary/30 shadow-2xl shadow-primary/10' : ''
+        className={`relative bg-void-light rounded-2xl border border-ember/50 overflow-hidden transition-all duration-300 ${isHovered ? 'border-flare shadow-[0_24px_60px_rgba(255,26,26,0.4)]' : ''
           } ${onClick ? 'cursor-pointer' : ''}`}
       >
         <motion.div
@@ -103,7 +106,7 @@ export default function RumorCard({
 
         {isHovered && (
           <motion.div
-            className="absolute inset-0 bg-gradient-to-r from-primary/5 via-transparent to-accent/5 pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-r from-ink/5 via-transparent to-clay/10 pointer-events-none"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -127,16 +130,27 @@ export default function RumorCard({
                 </motion.div>
               )}
             </div>
-            <div className="flex items-center text-sm text-base-muted">
-              <Clock className="w-3.5 h-3.5 mr-1.5" />
-              {formatDate(createdAt)}
+            <div className="flex items-center gap-4 text-sm text-ink/60">
+              <div className="flex items-center">
+                <Clock className="w-3.5 h-3.5 mr-1.5" />
+                {formatDate(createdAt)}
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="h-8 w-1.5 rounded-full bg-ink/10 overflow-hidden flex items-end">
+                  <div
+                    className="w-full bg-flare transition-all"
+                    style={{ height: `${Math.max(0, Math.min(100, (trustScore / 5) * 100))}%` }}
+                  />
+                </div>
+                <span className="text-[10px] font-mono text-ink/70">{trustScore.toFixed(1)}</span>
+              </div>
             </div>
           </div>
 
           <motion.p
-            className="text-base-dim text-base leading-relaxed mb-6"
+            className="text-ink/80 text-base leading-relaxed mb-6"
             animate={{
-              color: isHovered ? 'var(--color-base)' : 'var(--color-base-dim)',
+              color: isHovered ? 'var(--color-ink)' : 'var(--color-base-dim)',
             }}
             transition={{ duration: 0.3 }}
           >
@@ -173,49 +187,46 @@ export default function RumorCard({
           </div>
         </CardBody>
 
-        <CardFooter className="flex items-center justify-between border-t border-primary/10 relative z-10 bg-ink-light/50">
-          <div className="flex items-center gap-6 text-sm text-base-muted">
+        <CardFooter className="flex items-center justify-between border-t border-ember/40 relative z-10 bg-void-lighter">
+          <div className="flex items-center gap-6 text-sm text-ink/60">
             <motion.span
               className="flex items-center gap-1.5"
               whileHover={{ scale: 1.1 }}
             >
-              <ThumbsUp className="w-4 h-4 text-primary" />
-              <span className="font-medium">{confirmVotes}</span>
-            </motion.span>
-            <motion.span
-              className="flex items-center gap-1.5"
-              whileHover={{ scale: 1.1 }}
-            >
-              <ThumbsDown className="w-4 h-4 text-accent" />
-              <span className="font-medium">{denyVotes}</span>
+              <BarChart3 className="w-4 h-4" />
+              <span className="font-medium">{totalVotes} votes</span>
             </motion.span>
             <motion.span
               className="flex items-center gap-1.5"
               whileHover={{ scale: 1.1 }}
             >
               <MessageSquare className="w-4 h-4" />
-              <span className="font-medium">{totalVotes}</span>
+              <span className="font-medium">{commentCount} comments</span>
             </motion.span>
           </div>
 
-          {state !== 'FINALIZED' && (
+          {state !== 'FINALIZED' && !isAuthor && (
             <motion.button
               onClick={(e) => {
                 e.stopPropagation();
                 setShowVoteModal(true);
               }}
-              className="text-primary hover:text-accent font-semibold text-sm transition-colors relative group"
+              className="text-ink hover:text-flare font-semibold text-sm transition-colors relative group"
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
             >
               <span className="relative z-10">Vote</span>
               <motion.span
-                className="absolute inset-0 bg-primary/10 rounded-lg -z-0"
+                className="absolute inset-0 bg-ember/20 rounded-lg -z-0"
                 initial={{ scale: 0 }}
                 whileHover={{ scale: 1 }}
                 transition={{ duration: 0.2 }}
               />
             </motion.button>
+          )}
+
+          {isAuthor && (
+            <span className="text-[10px] uppercase tracking-wider font-bold text-ink/50 bg-ink/5 px-2 py-1 rounded">Your Post</span>
           )}
         </CardFooter>
       </motion.div>

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { useAuthStore } from '@/lib/store';
+import { signPayload } from '@/lib/identity';
 import { AlertCircle, CheckCircle } from 'lucide-react';
 
 interface VoteModalProps {
@@ -26,7 +27,7 @@ export default function VoteModal({
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [success, setSuccess] = useState(false);
-  const { tokenId, signature, isAuthenticated } = useAuthStore();
+  const { tokenId, signature, isAuthenticated, privateKey, fingerprint, publicKeyJwk } = useAuthStore();
 
   const handleVote = async () => {
     if (!voteType || !feedback.trim()) return;
@@ -39,6 +40,15 @@ export default function VoteModal({
     setIsLoading(true);
 
     try {
+      const clientTimestamp = new Date().toISOString();
+      let clientSignature: string | null = null;
+      if (privateKey && fingerprint) {
+        clientSignature = await signPayload(
+          privateKey,
+          `${rumorId}|${voteType}|${feedback.trim()}|${clientTimestamp}`
+        );
+      }
+
       const response = await fetch(`/api/rumors/${rumorId}/vote`, {
         method: 'POST',
         headers: {
@@ -46,7 +56,14 @@ export default function VoteModal({
           'X-Token-ID': tokenId,
           'X-Signature': signature,
         },
-        body: JSON.stringify({ voteType, feedback: feedback.trim() }),
+        body: JSON.stringify({
+          voteType,
+          feedback: feedback.trim(),
+          clientPublicKey: publicKeyJwk || undefined,
+          clientFingerprint: fingerprint || undefined,
+          clientSignature: clientSignature || undefined,
+          clientTimestamp,
+        }),
       });
 
       const data = await response.json();
@@ -85,27 +102,27 @@ export default function VoteModal({
       <div className="p-6">
         {success ? (
           <div className="text-center py-8">
-            <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
-            <h3 className="text-lg font-semibold text-green-700">Vote Recorded!</h3>
+            <CheckCircle className="w-16 h-16 text-ink mx-auto mb-4" />
+            <h3 className="text-lg font-semibold text-ink">Vote Recorded!</h3>
             <p className="text-ink/40 mt-2">Thank you for your contribution</p>
           </div>
         ) : (
           <>
             {!isAuthenticated && (
-              <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg flex items-center gap-2 text-yellow-700">
+              <div className="mb-4 p-3 bg-flare/10 border border-flare/40 rounded-lg flex items-center gap-2 text-flare">
                 <AlertCircle className="w-5 h-5" />
                 <span>Please register or login to vote</span>
               </div>
             )}
 
             {error && (
-              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-red-700">
+              <div className="mb-4 p-3 bg-ember/20 border border-ember/50 rounded-lg flex items-center gap-2 text-ember">
                 <AlertCircle className="w-5 h-5" />
                 <span>{error}</span>
               </div>
             )}
 
-            <div className="mb-6 p-4 bg-base rounded-lg border border-ink/5">
+            <div className="mb-6 p-4 bg-void-light rounded-lg border border-ink/10">
               <p className="text-ink/70 text-sm">{rumorContent}</p>
             </div>
 
@@ -117,7 +134,7 @@ export default function VoteModal({
                 value={feedback}
                 onChange={(e) => setFeedback(e.target.value)}
                 placeholder="Share your reasoning or evidence..."
-                className="w-full px-3 py-2 border border-ink/15 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary min-h-[100px]"
+                className="w-full px-3 py-2 border border-ink/15 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-clay/40 focus:border-ink/40 min-h-[100px] bg-paper text-ink"
                 maxLength={500}
               />
               <p className="text-sm text-ink/40 mt-1">

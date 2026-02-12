@@ -1,327 +1,171 @@
 /**
- * Anti-Collusion Service
+ * Anti-Collusion Service (Supabase)
  *
  * Detects coordinated voting behavior between users and reduces
  * their vote weights accordingly.
- *
- * Formula: W_i = base_weight / (1 + correlation_score)
- *
- * High correlation (voting in lockstep) → Reduced weight
- * Independent voters maintain full weight
  */
 
-const Vote = require('../models/Vote');
-const User = require('../models/User');
+const { createServiceRoleClient } = require('../lib/supabase');
 const constants = require('../config/constants');
+const { recalculateRumorWeights } = require('./semanticJudge');
 
-/**
- * Calculate Pearson correlation coefficient between two users' voting patterns
- *
- * @param {Object[]} user1Votes - Votes by user 1
- * @param {Object[]} user2Votes - Votes by user 2
- * @returns {number} - Correlation coefficient (-1 to 1)
- */
-function calculateVotingCorrelation(user1Votes, user2Votes) {
-  // Find shared rumors
-  const user1ByRumor = new Map(user1Votes.map(v => [v.rumorId, v]));
-  const user2ByRumor = new Map(user2Votes.map(v => [v.rumorId, v]));
-
-  const sharedRumors = [...user1ByRumor.keys()].filter(r => user2ByRumor.has(r));
-
-  if (sharedRumors.length < constants.MIN_SHARED_VOTES) {
-    return 0; // Not enough shared votes to determine correlation
-  }
-
-  // Convert votes to numeric: CONFIRM = 1, DENY = -1
-  const votes1 = sharedRumors.map(r =>
-    user1ByRumor.get(r).voteType === constants.VOTE_TYPES.CONFIRM ? 1 : -1
-  );
-  const votes2 = sharedRumors.map(r =>
-    user2ByRumor.get(r).voteType === constants.VOTE_TYPES.CONFIRM ? 1 : -1
-  );
-
-  // Calculate Pearson correlation
-  const n = votes1.length;
-  const mean1 = votes1.reduce((a, b) => a + b, 0) / n;
-  const mean2 = votes2.reduce((a, b) => a + b, 0) / n;
-
-  let numerator = 0;
-  let sum1Sq = 0;
-  let sum2Sq = 0;
-
-  for (let i = 0; i < n; i++) {
-    const diff1 = votes1[i] - mean1;
-    const diff2 = votes2[i] - mean2;
-    numerator += diff1 * diff2;
-    sum1Sq += diff1 * diff1;
-    sum2Sq += diff2 * diff2;
-  }
-
-  const denominator = Math.sqrt(sum1Sq * sum2Sq);
-
-  if (denominator === 0) {
-    // All votes are the same (perfect agreement or disagreement)
-    return votes1[0] === votes2[0] ? 1 : -1;
-  }
-
-  return numerator / denominator;
-}
-
-/**
- * Build correlation matrix for all users
- *
- * @returns {Object} - Correlation data
- */
-function buildCorrelationMatrix() {
-  const correlationData = Vote.getVotingCorrelationData();
-
-  // Calculate correlation for each pair
-  const correlations = [];
-
-  for (const pair of correlationData) {
-    if (pair.sharedVotes < constants.MIN_SHARED_VOTES) {
-      continue;
+function buildCorrelationMatrix(votes) {
+  const votesByRumor = new Map();
+  for (const vote of votes) {
+    if (!votesByRumor.has(vote.rumor_id)) {
+      votesByRumor.set(vote.rumor_id, []);
     }
+    votesByRumor.get(vote.rumor_id).push(vote);
+  }
 
-    // Agreement ratio as simple correlation measure
-    const correlation = (pair.agreementCount / pair.sharedVotes) * 2 - 1;
+  const pairStats = new Map();
 
-    correlations.push({
-      user1: pair.user1,
-      user2: pair.user2,
-      sharedVotes: pair.sharedVotes,
-      agreementCount: pair.agreementCount,
-      correlation
-    });
+  for (const rumorVotes of votesByRumor.values()) {
+    for (let i = 0; i < rumorVotes.length; i += 1) {
+      for (let j = i + 1; j < rumorVotes.length; j += 1) {
+        const a = rumorVotes[i];
+        const b = rumorVotes[j];
+        const user1 = a.voter_token_id;
+        const user2 = b.voter_token_id;
+        const key = user1 < user2 ? `${user1}|${user2}` : `${user2}|${user1}`;
+
+        if (!pairStats.has(key)) {
+          pairStats.set(key, { user1, user2, sharedVotes: 0, agreementCount: 0 });
+        }
+
+        const entry = pairStats.get(key);
+        entry.sharedVotes += 1;
+        if (a.vote_type === b.vote_type) {
+          entry.agreementCount += 1;
+        }
+      }
+    }
+  }
+
+  const correlations = [];
+  for (const entry of pairStats.values()) {
+    if (entry.sharedVotes < constants.MIN_SHARED_VOTES) continue;
+    const correlation = (entry.agreementCount / entry.sharedVotes) * 2 - 1;
+    correlations.push({ ...entry, correlation });
   }
 
   return correlations;
 }
 
-/**
- * Calculate collusion score for a user
- *
- * @param {string} tokenId - User's token ID
- * @returns {Object} - Collusion analysis
- */
-function analyzeUserCollusion(tokenId) {
-  const correlations = buildCorrelationMatrix();
+function computeCollusionScores(correlations) {
+  const userMap = new Map();
 
-  // Find all correlations involving this user
-  const userCorrelations = correlations.filter(
-    c => c.user1 === tokenId || c.user2 === tokenId
-  );
+  for (const c of correlations) {
+    const add = (user, other, correlation) => {
+      if (!userMap.has(user)) {
+        userMap.set(user, { total: 0, count: 0, high: 0 });
+      }
+      const entry = userMap.get(user);
+      entry.total += Math.abs(correlation);
+      entry.count += 1;
+      if (correlation > constants.CORRELATION_THRESHOLD) {
+        entry.high += 1;
+      }
+    };
 
-  if (userCorrelations.length === 0) {
+    add(c.user1, c.user2, c.correlation);
+    add(c.user2, c.user1, c.correlation);
+  }
+
+  const scores = new Map();
+  for (const [user, entry] of userMap.entries()) {
+    const avg = entry.count > 0 ? entry.total / entry.count : 0;
+    const collusionScore = Math.min(1, avg * (1 + entry.high * 0.2));
+    scores.set(user, collusionScore);
+  }
+
+  return scores;
+}
+
+async function runCollusionAnalysis(supabase = createServiceRoleClient()) {
+  const { data: votes, error } = await supabase
+    .from('votes')
+    .select('id, rumor_id, voter_token_id, vote_type, base_weight, semantic_weight, collusion_weight');
+
+  if (error) {
+    console.error('AntiCollusion fetch votes error:', error);
+    return { rumorsProcessed: 0, details: [] };
+  }
+
+  const correlations = buildCorrelationMatrix(votes || []);
+  const collusionScores = computeCollusionScores(correlations);
+
+  const rumorsTouched = new Set();
+  let updatedVotes = 0;
+
+  for (const vote of votes || []) {
+    const collusionScore = collusionScores.get(vote.voter_token_id) || 0;
+    const collusionWeight = 1 / (1 + collusionScore);
+    const base = Number(vote.base_weight || 1);
+    const semantic = Number(vote.semantic_weight || 1);
+    const finalWeight = base * semantic * collusionWeight;
+
+    const { error: updateError } = await supabase
+      .from('votes')
+      .update({
+        collusion_weight: collusionWeight,
+        final_weight: finalWeight,
+      })
+      .eq('id', vote.id);
+
+    if (updateError) {
+      console.error('AntiCollusion update vote error:', updateError);
+    } else {
+      updatedVotes += 1;
+      rumorsTouched.add(vote.rumor_id);
+    }
+  }
+
+  for (const rumorId of rumorsTouched) {
+    await recalculateRumorWeights(supabase, rumorId);
+  }
+
+  return {
+    rumorsProcessed: rumorsTouched.size,
+    updatedVotes,
+  };
+}
+
+async function getStats(supabase = createServiceRoleClient()) {
+  const { data: votes, error } = await supabase
+    .from('votes')
+    .select('rumor_id, voter_token_id, vote_type');
+
+  if (error) {
+    console.error('AntiCollusion stats error:', error);
     return {
-      tokenId,
-      collusionScore: 0,
-      highlyCorrelatedUsers: [],
-      analysis: 'No significant voting patterns detected'
+      totalUserPairs: 0,
+      highlyCorrelatedPairs: 0,
+      detectedRings: 0,
+      largestRingSize: 0,
+      averageCorrelation: '0',
     };
   }
 
-  // Calculate average correlation with other users
-  const avgCorrelation = userCorrelations.reduce(
-    (sum, c) => sum + Math.abs(c.correlation), 0
-  ) / userCorrelations.length;
-
-  // Find highly correlated users (potential colluders)
-  const highlyCorrelated = userCorrelations
-    .filter(c => c.correlation > constants.CORRELATION_THRESHOLD)
-    .map(c => ({
-      userId: c.user1 === tokenId ? c.user2 : c.user1,
-      correlation: c.correlation,
-      sharedVotes: c.sharedVotes
-    }));
-
-  // Collusion score: 0 = independent, 1 = highly colluding
-  const collusionScore = Math.min(1, avgCorrelation * (1 + highlyCorrelated.length * 0.2));
-
-  return {
-    tokenId,
-    collusionScore,
-    highlyCorrelatedUsers: highlyCorrelated,
-    totalCorrelations: userCorrelations.length,
-    analysis: collusionScore > 0.5
-      ? 'Suspicious voting pattern detected'
-      : 'Normal voting behavior'
-  };
-}
-
-/**
- * Calculate collusion weight for a vote
- *
- * @param {string} voterTokenId - Voter's token ID
- * @returns {number} - Weight multiplier (0 to 1)
- */
-function calculateCollusionWeight(voterTokenId) {
-  const analysis = analyzeUserCollusion(voterTokenId);
-
-  // W = 1 / (1 + collusionScore)
-  // collusionScore = 0 → W = 1 (full weight)
-  // collusionScore = 1 → W = 0.5 (half weight)
-  const weight = 1 / (1 + analysis.collusionScore);
-
-  return {
-    weight,
-    collusionScore: analysis.collusionScore,
-    reason: analysis.analysis
-  };
-}
-
-/**
- * Update collusion weights for all votes on a rumor
- *
- * @param {string} rumorId - Rumor to process
- * @returns {Object} - Update summary
- */
-function processRumorCollusion(rumorId) {
-  const votes = Vote.getVotesForRumor(rumorId);
-  const updates = [];
-
-  for (const vote of votes) {
-    const { weight, collusionScore, reason } = calculateCollusionWeight(vote.voterTokenId);
-
-    updates.push({
-      voteId: vote.id,
-      collusionWeight: weight
-    });
-  }
-
-  Vote.batchUpdateVotes(updates);
-
-  return {
-    success: true,
-    rumorId,
-    votesProcessed: updates.length,
-    averageCollusionWeight: updates.length > 0
-      ? (updates.reduce((sum, u) => sum + u.collusionWeight, 0) / updates.length).toFixed(3)
-      : 1.0
-  };
-}
-
-/**
- * Run anti-collusion analysis on all active rumors
- *
- * @returns {Object} - Analysis summary
- */
-function runCollusionAnalysis() {
-  const rumors = require('../models/Rumor').getAllRumors({
-    includeArchived: false
-  });
-
-  const results = [];
-
-  for (const rumor of rumors) {
-    const result = processRumorCollusion(rumor.id);
-    results.push(result);
-  }
-
-  return {
-    rumorsProcessed: results.length,
-    details: results
-  };
-}
-
-/**
- * Detect collusion rings (groups of users who always vote together)
- *
- * @returns {Object[]} - Detected collusion rings
- */
-function detectCollusionRings() {
-  const correlations = buildCorrelationMatrix();
-  const highCorrelations = correlations.filter(
-    c => c.correlation > constants.CORRELATION_THRESHOLD
+  const correlations = buildCorrelationMatrix(votes || []);
+  const highlyCorrelated = correlations.filter(
+    (c) => c.correlation > constants.CORRELATION_THRESHOLD
   );
 
-  // Build adjacency list
-  const graph = new Map();
-  for (const c of highCorrelations) {
-    if (!graph.has(c.user1)) graph.set(c.user1, new Set());
-    if (!graph.has(c.user2)) graph.set(c.user2, new Set());
-    graph.get(c.user1).add(c.user2);
-    graph.get(c.user2).add(c.user1);
-  }
-
-  // Find connected components (collusion rings)
-  const visited = new Set();
-  const rings = [];
-
-  for (const user of graph.keys()) {
-    if (visited.has(user)) continue;
-
-    const ring = [];
-    const queue = [user];
-
-    while (queue.length > 0) {
-      const current = queue.shift();
-      if (visited.has(current)) continue;
-
-      visited.add(current);
-      ring.push(current);
-
-      const neighbors = graph.get(current) || new Set();
-      for (const neighbor of neighbors) {
-        if (!visited.has(neighbor)) {
-          queue.push(neighbor);
-        }
-      }
-    }
-
-    if (ring.length >= 2) {
-      rings.push({
-        members: ring,
-        size: ring.length,
-        averageCorrelation: calculateRingCorrelation(ring, highCorrelations)
-      });
-    }
-  }
-
-  return rings.sort((a, b) => b.size - a.size);
-}
-
-/**
- * Calculate average correlation within a ring
- */
-function calculateRingCorrelation(ring, correlations) {
-  const ringSet = new Set(ring);
-  const ringCorrelations = correlations.filter(
-    c => ringSet.has(c.user1) && ringSet.has(c.user2)
-  );
-
-  if (ringCorrelations.length === 0) return 0;
-
-  return ringCorrelations.reduce((sum, c) => sum + c.correlation, 0) / ringCorrelations.length;
-}
-
-/**
- * Get anti-collusion statistics
- */
-function getStats() {
-  const correlations = buildCorrelationMatrix();
-  const rings = detectCollusionRings();
+  const avgCorrelation = correlations.length > 0
+    ? correlations.reduce((sum, c) => sum + c.correlation, 0) / correlations.length
+    : 0;
 
   return {
     totalUserPairs: correlations.length,
-    highlyCorrelatedPairs: correlations.filter(
-      c => c.correlation > constants.CORRELATION_THRESHOLD
-    ).length,
-    detectedRings: rings.length,
-    largestRingSize: rings.length > 0 ? rings[0].size : 0,
-    averageCorrelation: correlations.length > 0
-      ? (correlations.reduce((sum, c) => sum + c.correlation, 0) / correlations.length).toFixed(3)
-      : 0
+    highlyCorrelatedPairs: highlyCorrelated.length,
+    detectedRings: 0,
+    largestRingSize: 0,
+    averageCorrelation: avgCorrelation.toFixed(3),
   };
 }
 
 module.exports = {
-  calculateVotingCorrelation,
-  buildCorrelationMatrix,
-  analyzeUserCollusion,
-  calculateCollusionWeight,
-  processRumorCollusion,
   runCollusionAnalysis,
-  detectCollusionRings,
-  getStats
+  getStats,
 };

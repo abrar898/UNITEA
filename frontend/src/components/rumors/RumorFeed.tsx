@@ -10,13 +10,25 @@ import { RefreshCw, Filter, User } from 'lucide-react';
 import type { Rumor } from '@/lib/supabase/types';
 import { useAuthStore } from '@/lib/store';
 
+type RumorWithMeta = Rumor & {
+  commentCount?: number;
+  comment_count?: number;
+  isAuthor?: boolean;
+  is_author?: boolean;
+  trustScore?: number;
+  confirmVotes?: number;
+  denyVotes?: number;
+  emergentTruth?: string | null;
+  createdAt?: string;
+};
+
 interface RumorFeedProps {
   initialRumors?: Rumor[];
   onSelectRumor?: (rumorId: string) => void;
 }
 
 export default function RumorFeed({ initialRumors = [], onSelectRumor }: RumorFeedProps) {
-  const [rumors, setRumors] = useState<Rumor[]>(initialRumors);
+  const [rumors, setRumors] = useState<RumorWithMeta[]>(initialRumors);
   const [isLoading, setIsLoading] = useState(false);
   const [filter, setFilter] = useState({
     state: '',
@@ -46,7 +58,18 @@ export default function RumorFeed({ initialRumors = [], onSelectRumor }: RumorFe
       const data = await response.json();
 
       if (data.success) {
-        setRumors(data.rumors);
+        const normalized: RumorWithMeta[] = (data.rumors || []).map((r: any) => ({
+          ...r,
+          created_at: r.created_at ?? r.createdAt,
+          trust_score: r.trust_score ?? r.trustScore,
+          frozen_trust_score: r.frozen_trust_score ?? r.frozenTrustScore,
+          confirm_votes: r.confirm_votes ?? r.confirmVotes ?? 0,
+          deny_votes: r.deny_votes ?? r.denyVotes ?? 0,
+          emergent_truth: r.emergent_truth ?? r.emergentTruth ?? null,
+          commentCount: r.commentCount ?? r.comment_count ?? 0,
+          isAuthor: r.isAuthor ?? r.is_author ?? false,
+        }));
+        setRumors(normalized);
       }
     } catch (error) {
       console.error('Failed to fetch rumors:', error);
@@ -62,7 +85,7 @@ export default function RumorFeed({ initialRumors = [], onSelectRumor }: RumorFe
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
-        <h2 className="text-xl font-bold text-base">Rumor Feed</h2>
+        <h2 className="text-xl font-semibold text-ink glow-yellow">Rumor Feed</h2>
         <div className="flex items-center gap-2">
           <Button
             variant="ghost"
@@ -88,7 +111,7 @@ export default function RumorFeed({ initialRumors = [], onSelectRumor }: RumorFe
         <motion.div
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mb-6 p-4 bg-ink-lighter rounded-xl border border-primary/20"
+          className="mb-6 p-4 bg-void-light rounded-xl border border-ember/40"
         >
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
@@ -98,7 +121,7 @@ export default function RumorFeed({ initialRumors = [], onSelectRumor }: RumorFe
               <select
                 value={filter.state}
                 onChange={(e) => setFilter({ ...filter, state: e.target.value })}
-                className="w-full px-3 py-2 border border-primary/20 bg-ink rounded-lg text-sm text-base focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full px-3 py-2 border border-ember/40 bg-void-lighter rounded-lg text-sm text-ink focus:outline-none focus:ring-2 focus:ring-flare/40"
               >
                 <option value="">All States</option>
                 {Object.entries(RUMOR_STATES).map(([key, value]) => (
@@ -115,7 +138,7 @@ export default function RumorFeed({ initialRumors = [], onSelectRumor }: RumorFe
               <select
                 value={filter.category}
                 onChange={(e) => setFilter({ ...filter, category: e.target.value })}
-                className="w-full px-3 py-2 border border-primary/20 bg-ink rounded-lg text-sm text-base focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full px-3 py-2 border border-ember/40 bg-void-lighter rounded-lg text-sm text-ink focus:outline-none focus:ring-2 focus:ring-flare/40"
               >
                 <option value="">All Categories</option>
                 {CATEGORIES.map((cat) => (
@@ -132,7 +155,7 @@ export default function RumorFeed({ initialRumors = [], onSelectRumor }: RumorFe
               <select
                 value={filter.sortBy}
                 onChange={(e) => setFilter({ ...filter, sortBy: e.target.value })}
-                className="w-full px-3 py-2 border border-primary/20 bg-ink rounded-lg text-sm text-base focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full px-3 py-2 border border-ember/40 bg-void-lighter rounded-lg text-sm text-ink focus:outline-none focus:ring-2 focus:ring-flare/40"
               >
                 <option value="newest">Newest First</option>
                 <option value="oldest">Oldest First</option>
@@ -146,9 +169,9 @@ export default function RumorFeed({ initialRumors = [], onSelectRumor }: RumorFe
                     type="checkbox"
                     checked={filter.mine}
                     onChange={(e) => setFilter({ ...filter, mine: e.target.checked })}
-                    className="form-checkbox h-4 w-4 text-primary bg-ink border-primary/20 rounded focus:ring-primary/40"
+                    className="form-checkbox h-4 w-4 text-flare bg-void-lighter border-ember/40 rounded focus:ring-flare/40"
                   />
-                  <span className="text-sm font-medium text-base-dim">Show My Rumors</span>
+                  <span className="text-sm font-medium text-ink/70">Show My Rumors</span>
                 </label>
               </div>
             )}
@@ -162,9 +185,9 @@ export default function RumorFeed({ initialRumors = [], onSelectRumor }: RumorFe
           <p className="text-base-muted">Loading rumors...</p>
         </div>
       ) : rumors.length === 0 ? (
-        <div className="text-center py-12 bg-ink-lighter rounded-xl border border-primary/20">
-          <p className="text-base-muted">No rumors found</p>
-          <p className="text-sm text-base-muted mt-1">Be the first to share!</p>
+        <div className="text-center py-12 bg-void-light rounded-xl border border-ember/40">
+          <p className="text-ink/60">No rumors found</p>
+          <p className="text-sm text-ink/50 mt-1">Be the first to share!</p>
         </div>
       ) : (
         <motion.div
@@ -186,6 +209,8 @@ export default function RumorFeed({ initialRumors = [], onSelectRumor }: RumorFe
                 denyVotes={rumor.deny_votes}
                 emergentTruth={rumor.emergent_truth}
                 createdAt={rumor.created_at}
+                commentCount={rumor.commentCount ?? rumor.comment_count ?? 0}
+                isAuthor={rumor.isAuthor ?? rumor.is_author}
                 onVote={fetchRumors}
                 onClick={onSelectRumor ? () => onSelectRumor(rumor.id) : undefined}
               />

@@ -39,8 +39,7 @@ export default function Captcha({ onVerify }: CaptchaProps) {
     return (
         <div className="flex items-center gap-3">
             <div
-                className="select-none bg-[#0A0A0A] border border-[#9B59B6]/30 rounded px-4 py-2 font-mono text-xl tracking-[0.2em] text-[#9B59B6] relative overflow-hidden flex items-center justify-center min-w-[100px]"
-                style={{ textShadow: '0 0 5px rgba(155, 89, 182, 0.5)' }}
+                className="select-none bg-void-light border border-ember/40 rounded px-4 py-2 font-mono text-xl tracking-[0.2em] text-ink relative overflow-hidden flex items-center justify-center min-w-[100px]"
             >
                 {/* Simple noise or lines to confuse bots slightly */}
                 <div className="absolute inset-0 opacity-20 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1IiBoZWlnaHQ9IjUiPgo8cmVjdCB3aWR0aD0iNSIgaGVpZ2h0PSI1IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuMSIvPgo8cGF0aCBkPSJNMCA1TDUgMFpNNSA1TDAgMFoiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIxIi8+Cjwvc3ZnPg==')] pointer-events-none"></div>
@@ -49,7 +48,7 @@ export default function Captcha({ onVerify }: CaptchaProps) {
             <button
                 type="button"
                 onClick={generateCaptcha}
-                className="p-2 text-[#9B59B6]/70 hover:text-[#9B59B6] transition-colors"
+                className="p-2 text-ink/60 hover:text-flare transition-colors"
                 title="Refresh Captcha"
             >
                 <RefreshCw size={20} />
@@ -59,7 +58,7 @@ export default function Captcha({ onVerify }: CaptchaProps) {
                 value={userInput}
                 onChange={handleChange}
                 placeholder="TYPE CODE"
-                className="w-32 bg-[#0A0A0A] border border-[#9B59B6]/20 rounded px-3 py-2 text-white focus:border-[#9B59B6] outline-none placeholder:text-white/20 text-center uppercase tracking-widest"
+                className="w-32 bg-void-light border border-ember/40 rounded px-3 py-2 text-ink focus:border-flare outline-none placeholder:text-ink/40 text-center uppercase tracking-widest"
                 maxLength={4}
             />
         </div>

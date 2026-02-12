@@ -38,40 +38,42 @@ export default function Modal({
   const sizes = {
     sm: 'max-w-md',
     md: 'max-w-lg',
-    lg: 'max-w-2xl',
+    lg: 'max-w-3xl',
   };
 
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="absolute inset-0 bg-void/80 backdrop-blur-md"
+            className="absolute inset-0 bg-black/80 backdrop-blur-sm"
             onClick={onClose}
           />
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 20 }}
-            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-            className={`relative bg-void-light rounded-xl border border-chalk-muted shadow-2xl shadow-void w-full mx-4 ${sizes[size]} max-h-[90vh] overflow-hidden`}
+            transition={{ duration: 0.3, type: "spring", bounce: 0.3 }}
+            className={`relative glass-panel rounded-2xl w-full mx-auto ${sizes[size]} max-h-[90vh] overflow-hidden border border-white/10 shadow-[0_0_50px_rgba(0,0,0,0.5)]`}
           >
             {title && (
-              <div className="flex items-center justify-between px-6 py-4 border-b border-chalk-ghost">
-                <h2 className="text-lg font-semibold text-chalk">{title}</h2>
+              <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-white/5">
+                <h2 className="text-xl font-bold text-white tracking-wide">{title}</h2>
                 <button
                   onClick={onClose}
-                  className="p-1 text-chalk/30 hover:text-chalk/60 rounded-lg hover:bg-chalk-ghost transition-colors"
+                  className="p-1 text-zinc-400 hover:text-white hover:bg-white/10 rounded-full transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
             )}
-            <div className="overflow-y-auto max-h-[calc(90vh-80px)]">{children}</div>
+            <div className={`overflow-y-auto max-h-[calc(90vh-80px)] p-6 bg-transparent`}>
+              {children}
+            </div>
           </motion.div>
         </div>
       )}

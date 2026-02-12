@@ -1,50 +1,62 @@
 /**
- * Gatekeeper Service - Phase 1 Defense
+ * Gatekeeper Service - Phase 1 Defense (Supabase)
  *
  * Monitors vote velocity to detect potential swarm attacks.
  * When suspicious activity is detected, triggers PROBATION state
  * and freezes the rumor's trust score.
  */
 
-const Rumor = require('../models/Rumor');
-const Vote = require('../models/Vote');
+const { createServiceRoleClient } = require('../lib/supabase');
 const meanBisector = require('./qra/meanBisector');
 const constants = require('../config/constants');
 
-/**
- * Calculate historical average velocity across all rumors
- */
-function getHistoricalVelocities() {
-  const rumors = Rumor.getAllRumors({ includeArchived: true });
+async function getVoteCountsLastWindow(supabase, windowMinutes) {
+  const since = new Date(Date.now() - windowMinutes * 60 * 1000).toISOString();
+  const { data: rows, error } = await supabase
+    .from('vote_timestamps')
+    .select('rumor_id')
+    .gte('created_at', since);
 
-  return rumors
-    .filter(r => r.voteTimestamps && r.voteTimestamps.length > 0)
-    .map(r => {
-      const ageMinutes = (Date.now() - new Date(r.createdAt).getTime()) / 60000;
-      return r.voteTimestamps.length / Math.max(ageMinutes, 1);
-    });
+  if (error) {
+    console.error('Gatekeeper vote_timestamps error:', error);
+    return { counts: {}, windowMinutes };
+  }
+
+  const counts = {};
+  for (const row of rows || []) {
+    counts[row.rumor_id] = (counts[row.rumor_id] || 0) + 1;
+  }
+
+  return { counts, windowMinutes };
 }
 
-/**
- * Check if a rumor's voting velocity is suspicious
- *
- * @param {string} rumorId - Rumor ID to check
- * @returns {Object} - Velocity check result
- */
-function checkVelocity(rumorId) {
-  const rumor = Rumor.getRumorById(rumorId);
+async function getHistoricalVelocities(supabase) {
+  const { counts, windowMinutes } = await getVoteCountsLastWindow(
+    supabase,
+    constants.VELOCITY_WINDOW_MINUTES
+  );
 
-  if (!rumor) {
+  return Object.values(counts).map((count) => count / windowMinutes);
+}
+
+async function checkVelocity(rumorId, supabase = createServiceRoleClient()) {
+  const { data: rumor, error } = await supabase
+    .from('rumors')
+    .select('id, state, trust_score')
+    .eq('id', rumorId)
+    .single();
+
+  if (error || !rumor) {
     return { success: false, error: 'Rumor not found' };
   }
 
-  // Calculate current velocity
-  const currentVelocity = Rumor.getVoteVelocity(rumorId);
+  const { counts, windowMinutes } = await getVoteCountsLastWindow(
+    supabase,
+    constants.VELOCITY_WINDOW_MINUTES
+  );
+  const currentVelocity = (counts[rumorId] || 0) / windowMinutes;
+  const historicalVelocities = await getHistoricalVelocities(supabase);
 
-  // Get historical velocities for comparison
-  const historicalVelocities = getHistoricalVelocities();
-
-  // Detect anomaly
   const detection = meanBisector.detectVelocityAnomaly(
     currentVelocity,
     historicalVelocities
@@ -58,35 +70,37 @@ function checkVelocity(rumorId) {
     isAnomaly: detection.isAnomaly,
     confidence: detection.confidence,
     reason: detection.reason,
-    currentState: rumor.state
+    currentState: rumor.state,
+    trustScore: rumor.trust_score,
   };
 }
 
-/**
- * Process a new vote and check for swarm behavior
- *
- * @param {string} rumorId - Rumor that received the vote
- * @returns {Object} - Processing result with any state changes
- */
-function processVote(rumorId) {
-  const velocityCheck = checkVelocity(rumorId);
+async function processVote(rumorId, supabase = createServiceRoleClient()) {
+  const velocityCheck = await checkVelocity(rumorId, supabase);
 
   if (!velocityCheck.success) {
     return velocityCheck;
   }
 
-  const rumor = Rumor.getRumorById(rumorId);
+  if (
+    velocityCheck.isAnomaly &&
+    velocityCheck.currentState === constants.RUMOR_STATES.NEUTRAL &&
+    velocityCheck.confidence > 0.3
+  ) {
+    const now = new Date().toISOString();
+    const { error } = await supabase
+      .from('rumors')
+      .update({
+        state: constants.RUMOR_STATES.PROBATION,
+        frozen_trust_score: velocityCheck.trustScore,
+        state_changed_at: now,
+      })
+      .eq('id', rumorId);
 
-  // If anomaly detected and rumor is still NEUTRAL, trigger PROBATION
-  if (velocityCheck.isAnomaly &&
-      rumor.state === constants.RUMOR_STATES.NEUTRAL &&
-      velocityCheck.confidence > 0.3) {
-
-    // Update state to PROBATION
-    const stateResult = Rumor.updateRumorState(
-      rumorId,
-      constants.RUMOR_STATES.PROBATION
-    );
+    if (error) {
+      console.error('Gatekeeper PROBATION update error:', error);
+      return { success: false, error: 'Failed to update rumor state' };
+    }
 
     return {
       success: true,
@@ -97,7 +111,7 @@ function processVote(rumorId) {
       velocity: velocityCheck.currentVelocity,
       threshold: velocityCheck.threshold,
       confidence: velocityCheck.confidence,
-      frozenTrustScore: stateResult.rumor?.frozenTrustScore
+      frozenTrustScore: velocityCheck.trustScore,
     };
   }
 
@@ -105,27 +119,33 @@ function processVote(rumorId) {
     success: true,
     rumorId,
     action: 'NORMAL',
-    state: rumor.state,
+    state: velocityCheck.currentState,
     velocity: velocityCheck.currentVelocity,
     threshold: velocityCheck.threshold,
-    isAnomaly: velocityCheck.isAnomaly
+    isAnomaly: velocityCheck.isAnomaly,
   };
 }
 
-/**
- * Scan all active rumors for velocity anomalies
- *
- * @returns {Object[]} - List of rumors with anomaly flags
- */
-function scanAllRumors() {
-  const rumors = Rumor.getAllRumors({
-    state: constants.RUMOR_STATES.NEUTRAL
-  });
+async function scanAllRumors(supabase = createServiceRoleClient()) {
+  const { data: rumors, error } = await supabase
+    .from('rumors')
+    .select('id, state, trust_score')
+    .eq('archived', false)
+    .eq('state', constants.RUMOR_STATES.NEUTRAL);
 
-  const historicalVelocities = getHistoricalVelocities();
+  if (error) {
+    console.error('Gatekeeper scan rumors error:', error);
+    return [];
+  }
 
-  return rumors.map(rumor => {
-    const currentVelocity = Rumor.getVoteVelocity(rumor.id);
+  const { counts, windowMinutes } = await getVoteCountsLastWindow(
+    supabase,
+    constants.VELOCITY_WINDOW_MINUTES
+  );
+  const historicalVelocities = await getHistoricalVelocities(supabase);
+
+  return (rumors || []).map((rumor) => {
+    const currentVelocity = (counts[rumor.id] || 0) / windowMinutes;
     const detection = meanBisector.detectVelocityAnomaly(
       currentVelocity,
       historicalVelocities
@@ -134,36 +154,36 @@ function scanAllRumors() {
     return {
       rumorId: rumor.id,
       state: rumor.state,
+      trustScore: rumor.trust_score,
       velocity: currentVelocity,
       threshold: detection.threshold,
       isAnomaly: detection.isAnomaly,
       confidence: detection.confidence,
-      totalVotes: rumor.confirmVotes + rumor.denyVotes
     };
   });
 }
 
-/**
- * Auto-process all NEUTRAL rumors and trigger PROBATION where needed
- *
- * @returns {Object} - Summary of actions taken
- */
-function autoProcessRumors() {
-  const scan = scanAllRumors();
+async function autoProcessRumors(supabase = createServiceRoleClient()) {
+  const scan = await scanAllRumors(supabase);
   const triggered = [];
 
   for (const result of scan) {
     if (result.isAnomaly && result.confidence > 0.3) {
-      const stateResult = Rumor.updateRumorState(
-        result.rumorId,
-        constants.RUMOR_STATES.PROBATION
-      );
+      const now = new Date().toISOString();
+      const { error } = await supabase
+        .from('rumors')
+        .update({
+          state: constants.RUMOR_STATES.PROBATION,
+          frozen_trust_score: result.trustScore,
+          state_changed_at: now,
+        })
+        .eq('id', result.rumorId);
 
-      if (stateResult.success) {
+      if (!error) {
         triggered.push({
           rumorId: result.rumorId,
           velocity: result.velocity,
-          confidence: result.confidence
+          confidence: result.confidence,
         });
       }
     }
@@ -172,26 +192,42 @@ function autoProcessRumors() {
   return {
     scanned: scan.length,
     triggered: triggered.length,
-    details: triggered
+    details: triggered,
   };
 }
 
-/**
- * Get gatekeeper statistics
- */
-function getStats() {
-  const allRumors = Rumor.getAllRumors({ includeArchived: false });
-  const velocities = getHistoricalVelocities();
+async function getStats(supabase = createServiceRoleClient()) {
+  const { data: rumors, error } = await supabase
+    .from('rumors')
+    .select('id, state')
+    .eq('archived', false);
+
+  if (error) {
+    console.error('Gatekeeper stats error:', error);
+    return {
+      totalActiveRumors: 0,
+      neutralRumors: 0,
+      probationRumors: 0,
+      averageVelocity: '0',
+      currentThreshold: '0',
+    };
+  }
+
+  const { counts, windowMinutes } = await getVoteCountsLastWindow(
+    supabase,
+    constants.VELOCITY_WINDOW_MINUTES
+  );
+  const velocities = Object.values(counts).map((count) => count / windowMinutes);
   const thresholdAnalysis = meanBisector.calculateThreshold(velocities);
 
   return {
-    totalActiveRumors: allRumors.length,
-    neutralRumors: allRumors.filter(r => r.state === constants.RUMOR_STATES.NEUTRAL).length,
-    probationRumors: allRumors.filter(r => r.state === constants.RUMOR_STATES.PROBATION).length,
+    totalActiveRumors: (rumors || []).length,
+    neutralRumors: (rumors || []).filter((r) => r.state === constants.RUMOR_STATES.NEUTRAL).length,
+    probationRumors: (rumors || []).filter((r) => r.state === constants.RUMOR_STATES.PROBATION).length,
     averageVelocity: velocities.length > 0
       ? (velocities.reduce((a, b) => a + b, 0) / velocities.length).toFixed(4)
-      : 0,
-    currentThreshold: (thresholdAnalysis.upperThreshold * constants.VELOCITY_MULTIPLIER).toFixed(4)
+      : '0',
+    currentThreshold: (thresholdAnalysis.upperThreshold * constants.VELOCITY_MULTIPLIER).toFixed(4),
   };
 }
 
@@ -200,5 +236,5 @@ module.exports = {
   processVote,
   scanAllRumors,
   autoProcessRumors,
-  getStats
+  getStats,
 };

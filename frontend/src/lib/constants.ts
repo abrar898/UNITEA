@@ -38,23 +38,24 @@ export const VALID_EMAIL_DOMAINS = [
   'edu.pk',
 ];
 
-// State colors and labels
+// State colors and labels - Updated for Midnight Aurora Theme
 export const STATE_CONFIG = {
-  NEUTRAL: { color: 'bg-mystic', label: 'New', textColor: 'text-mystic' },
-  PROBATION: { color: 'bg-flare', label: 'Under Review', textColor: 'text-flare' },
-  EMERGENT_TRUTH: { color: 'bg-ember', label: 'Verified', textColor: 'text-ember' },
-  FINALIZED: { color: 'bg-chalk/20', label: 'Final', textColor: 'text-chalk/70' },
+  NEUTRAL: { color: 'bg-violet', label: 'New', textColor: 'text-violet' },
+  PROBATION: { color: 'bg-cyan', label: 'Under Review', textColor: 'text-cyan' },
+  EMERGENT_TRUTH: { color: 'bg-emerald', label: 'Verified', textColor: 'text-emerald' },
+  FINALIZED: { color: 'bg-zinc-500', label: 'Final', textColor: 'text-zinc-500' },
 } as const;
 
-// Trust score colors — no blue or green
+// Trust score colors — Cyan/Emerald for high trust, Violet for mid, Laser for low
 export function getTrustScoreColor(score: number): string {
-  if (score >= 4) return 'text-flare';
-  if (score >= 3) return 'text-mystic';
-  if (score >= 2) return 'text-chalk/60';
-  return 'text-ember';
+  if (score >= 4) return 'text-emerald';
+  if (score >= 3) return 'text-cyan';
+  if (score >= 2) return 'text-violet';
+  return 'text-laser';
 }
 
 export function getTrustScoreLabel(score: number): string {
+  if (score >= 4.5) return 'Elite Source';
   if (score >= 4) return 'Highly Trusted';
   if (score >= 3) return 'Trusted';
   if (score >= 2) return 'Neutral';

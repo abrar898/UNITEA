@@ -12,19 +12,27 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className="w-full">
         {label && (
-          <label className="block text-sm font-medium text-chalk/60 mb-1">
+          <label className="block text-xs font-bold uppercase tracking-widest text-zinc-500 mb-2">
             {label}
           </label>
         )}
-        <input
-          ref={ref}
-          className={`w-full px-3 py-2 bg-void-lighter border rounded-lg focus:outline-none focus:ring-2 focus:ring-ember/40 focus:border-ember/50 text-chalk placeholder:text-chalk/20 ${
-            error ? 'border-ember/50' : 'border-chalk-muted'
-          } ${className}`}
-          {...props}
-        />
+        <div className="relative group">
+          <input
+            ref={ref}
+            className={`w-full px-4 py-3 bg-white/5 border rounded-lg focus:outline-none focus:ring-1 focus:ring-cyan/50 focus:border-cyan text-white placeholder:text-zinc-600 transition-all duration-300 font-mono text-sm ${error
+                ? 'border-laser/50 focus:border-laser focus:ring-laser/50 bg-laser/5'
+                : 'border-white/10 group-hover:border-white/20'
+              } ${className}`}
+            {...props}
+          />
+          {/* Glow Effect */}
+          <div className="absolute inset-0 -z-10 bg-cyan/5 opacity-0 group-focus-within:opacity-100 transition-opacity duration-500 blur-md rounded-lg" />
+        </div>
         {error && (
-          <p className="mt-1 text-sm text-ember">{error}</p>
+          <p className="mt-1.5 text-xs text-laser font-medium tracking-wide flex items-center gap-1">
+            <span className="inline-block w-1 h-1 rounded-full bg-laser" />
+            {error}
+          </p>
         )}
       </div>
     );
